@@ -30,8 +30,8 @@ statically meaningful.
 [[shared/dimensions-as-types|dimensions as types]] and GridTools/gt4py#2844).
 Keeps independently declared same-named dimensions interchangeable and
 avoids the importability rule. Rejected because it decouples the Python
-type's identity from the IR's, needs a registry plus `copyreg` plus a custom
-fingerprint deconstructor to paper over that gap, and cannot give a nested
+type's identity from the IR's, needs a name-keyed registry and a blanket
+`copyreg` hook to paper over that gap, and cannot give a nested
 `V2E.Local` a unique name without further convention. See [[personal/egparedes/connectivities-as-types/connectivities-as-types#identity-is-the-qualified-python-name|Identity]].
 
 **Integer type parameters for `max_neighbors`** (`LocalDimensionIndex[F: int, M: int]`).

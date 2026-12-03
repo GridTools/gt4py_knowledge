@@ -9,7 +9,7 @@ status: superseded
 
 > **Superseded** by
 > [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]]
-> (gt4py ADR 0028, GridTools/gt4py#2899), which makes a dimension a class with
+> (gt4py ADR 0030, GridTools/gt4py#2899), which makes a dimension a class with
 > *type* identity (its qualified name) instead of the `(name, kind)` value
 > identity and interning registry proposed here. Kept for reference until that
 > proposal moves to `shared/`.

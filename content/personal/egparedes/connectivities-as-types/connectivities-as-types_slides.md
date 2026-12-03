@@ -27,7 +27,7 @@ npx -y @marp-team/marp-cli@4 --no-stdin \
 
 One declaration for offset, local dimension and provider key
 
-ADR 0029 (dimensions) · ADR 0030 (connectivities)
+ADR 0030 (dimensions) · ADR 0031 (connectivities; planned number)
 
 > **Appendix** to [Connectivities as types](connectivities-as-types), summarising the note it is published alongside; where the two disagree the note is authoritative. Every slide links the section it compresses, and the deck adds no facts of its own. Rendering instructions are on the slide before this one.
 
@@ -81,11 +81,11 @@ The class *contains* its local dimension and *is* its own provider key. Nothing 
 
 ## Identity is the qualified Python name
 
-`tag = f"{cls.__module__}.{cls.__qualname__}"`
+`tag = f"{cls.__module__}:{cls.__qualname__}"`
 
 - the static view (nominal types) and the runtime view (`is`) agree by construction
-- reconstruction from the IR is an **import**, the way `pickle` references a class
-- so `<locals>` dimensions are rejected, and a redefinition is a *different* connectivity
+- below the frontend a dimension is a **`DimensionRef` value**: nothing is imported from a tag
+- pickling needs importable classes, so `<locals>` dimensions are rejected, and a redefinition is a *different* connectivity
 - the IR names a connectivity by its `offset_tag` = its local dimension's tag, so shifts, reductions and sparse arguments find one table under **one** string
 
 → [Identity](connectivities-as-types#identity-is-the-qualified-python-name)
@@ -164,8 +164,8 @@ Of ten cross-object identity constraints: **six dissolve**, three collapse into 
 
 | PR | Contents |
 | --- | --- |
-| A #2899 | dimensions as classes, `Staggered[D]`, ADR 0029 |
-| B #2907 | `NeighborConnectivity`, `LocalDimensionIndex`, ADR 0030 |
+| A #2899 | dimensions as classes, `DimensionRef`, `Staggered[D]`, ADR 0030 |
+| B #2907 | `NeighborConnectivity`, `LocalDimensionIndex`, ADR 0031 (planned) |
 | C #2910 | class-keyed providers, `FieldOffset` removed, migration script |
 | D #2912 | `MultiDimensionIndex`, typed embedded positions |
 
