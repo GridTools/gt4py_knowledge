@@ -379,7 +379,8 @@ stated as rules:
 2. **Types must be importable to be pickled.** Only the connectivities of an offset
    provider still carry classes into a compile job. `<locals>` in a qualname is
    rejected at class creation (for dimensions and connectivities), as an early
-   heuristic; pickle's own `save_global` stays the authoritative check. Interactive
+   heuristic: a tag is the qualified name, which must be unique and lets the class
+   be pickled; pickle's own `save_global` stays the authoritative check. Interactive
    `__main__` (REPL, notebooks, `python -c`) matters — every notebook declares its
    dimensions there — so the process-pool runner (`BUILD_JOBS_MODE=process`)
    detects a job that references such a class and, with a warning,
@@ -417,11 +418,13 @@ stated as rules:
    `NotImplemented` when the right operand is a dimension, so Python falls back to
    `is` and `I == J` is always a `bool`. It builds a `Domain` only for an *integral*
    right operand — `I == 5` — which is the one documented exception to "equality is
-   `is`", and `Domain.__bool__` raises, so a `Domain` can never be mistaken for a
-   truth value. The residual hazard is narrow and accepted: a dict holding both an
-   integer key and a dimension-class key whose hashes collide would reach
-   `bool(Domain)`. Class-keyed providers hold only classes and tag strings, and a
-   `str` compares unequal to a class, so they cannot.
+   `is`". A `Domain` is a non-empty `Sequence`, hence truthy, so a container that
+   mixes integers and dimension classes misbehaves: `I in [5]` is `True` and
+   `[3, 4].count(I) == 2`. The hazard is inherited from `main` and out of scope here;
+   a raising `Domain.__bool__` would be a separate change, after a check of the
+   `if domain:` call sites, where truthiness today means "has a dimension".
+   Class-keyed providers hold only classes and tag strings, and a `str` compares
+   unequal to a class, so they are not affected.
 9. **Same-named declarations are different connectivities.** Two
    declarations with the same qualified name from different modules, or a
    redefinition, are simply different classes; no warning is issued, and
@@ -495,7 +498,7 @@ The self-type costs two definition-site suppressions, one per checker; P4 of
 `kind` **shrinks.** It carries four jobs today: `LOCAL` marks a neighbor axis;
 `order_dimensions` sorts by `(kind, as_non_staggered(dim).value)`, so it decides
 memory layout order (constraint F4; #2899 sorts by
-kind rank, then base qualname, then base tag, so the module does not decide the order); `order_dimensions` also uses it to enforce
+kind rank, then base qualname, then base tag, so the module only breaks ties between equal qualnames); `order_dimensions` also uses it to enforce
 at most one `LOCAL` dimension; and `VERTICAL` names the scan axis and, by
 convention, the undecomposed one. The first and third are now class facts —
 `kind == LOCAL` iff `issubclass(d, LocalDimensionIndex)` — so **`LOCAL` leaves the
@@ -846,11 +849,13 @@ with the reasoning, so that a later reader does not reopen them.
    §4d).
 7. **A cell `degree` on the axis.** Left out because **nothing consumes it** until
    an exterior-calculus surface exists; a static `degree=0|1` is itself perfectly
-   well defined and needs no periodicity. The ranges do *not* substitute for it: a
-   periodic axis gives both classes `[0, n)` under either assignment and halo
-   padding makes the widths arbitrary, so degree is not inferable from extents in
-   general. The dependency runs the other way — *deriving extents* needs the degree
-   plus a periodicity and halo policy. A degree is *canonical* for
+   well defined. The axis is the infinite integer line (ADR 0030); a `Domain` selects
+   a bounded range of it, and periodicity is a wrap-around rule of the grid, not of
+   the dimension. The ranges do *not* substitute for a degree: on a periodic grid both
+   classes can be `[0, n)` under either assignment and halo padding makes the widths
+   arbitrary, so degree is not inferable from extents in general. The dependency
+   runs the other way — *deriving extents* needs the degree plus the grid's
+   wrap-around and halo policy. A degree is *canonical* for
    a mesh location and only *declarational* for an axis, so it belongs on the
    `LocationIndex` of the next item; see [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]]
    and [[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|conventions]] §4a.
