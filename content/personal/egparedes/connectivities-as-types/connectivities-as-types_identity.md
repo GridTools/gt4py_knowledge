@@ -20,7 +20,8 @@ status: draft
    `DimensionRef.from_tag(tag, kind, is_cartesian_axis=...)` rebuilds one from text:
    the pretty printer prints short names plus a header with each dimension's tag, kind
    and axis flag, from which the parser rebuilds the refs. The roundtrip backend, which
-   runs on classes, takes them from the fields and connectivities of each call.
+   runs on classes, takes them from the fields and connectivities of each call, and synthesizes a class
+   from the ref only for a dimension none of them has.
    `Staggered[D]` tags use the small grammar `<owner tag>[<base tag>]`.
 
 ## Rules 3-6 — registry, fingerprints, mangling, staggering

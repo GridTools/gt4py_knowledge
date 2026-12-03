@@ -494,7 +494,8 @@ The self-type costs two definition-site suppressions, one per checker; P4 of
 
 `kind` **shrinks.** It carries four jobs today: `LOCAL` marks a neighbor axis;
 `order_dimensions` sorts by `(kind, as_non_staggered(dim).value)`, so it decides
-memory layout order (constraint F4); `order_dimensions` also uses it to enforce
+memory layout order (constraint F4; #2899 sorts by
+kind rank, then base qualname, then base tag, so the module does not decide the order); `order_dimensions` also uses it to enforce
 at most one `LOCAL` dimension; and `VERTICAL` names the scan axis and, by
 convention, the undecomposed one. The first and third are now class facts —
 `kind == LOCAL` iff `issubclass(d, LocalDimensionIndex)` — so **`LOCAL` leaves the
