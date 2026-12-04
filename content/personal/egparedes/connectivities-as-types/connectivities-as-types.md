@@ -3,7 +3,7 @@ title: "Connectivities as types: one declaration for offset, local dimension and
 author: egparedes
 tags: [type-system, type-checking, dimensions, local-dimensions, connectivities, offset-provider, unstructured, neighbor-sum, reduction, frontend, foast, gtir, embedded, gtfn, dace, nominal-types, dependent-types, metaclass, serialization, fingerprint, staggering, axis-dimensions, cw-complex, exterior-calculus, domain, dimension-kind, ugrid, sgrid, migration, adr, tech-debt, shared-local-dimensions, implemented]
 created: 2026-09-17
-updated: 2026-12-03
+updated: 2026-12-04
 status: draft
 ---
 
@@ -57,7 +57,7 @@ status: draft
 > typed staggering]], whose Part II also proposed the `Staggered[D]` shape
 > used here. It **supersedes** [[shared/dimensions-as-types|Dimensions as
 > types]]: the dimension design below (ADR 0030) replaces that note's
-> `(name, kind)` value identity and interning registry with type identity, and
+> `(name, kind)` value identity and interning registry with qualified-name identity, and
 > is stated here in full. It overlaps with
 > [[personal/havogt/mesh-and-first-class-halos/mesh-and-first-class-halos|A mesh concept with
 > first-class halos]], which proposes replacing the same `offset_provider`
@@ -154,7 +154,7 @@ what is one idea — *a mapping between two index spaces, plus a name for it*.
 | `DimensionRef` | an immutable, interned value naming a dimension class (module, qualname, `kind`, whether it is a Cartesian axis, staggered base); what type specifications, the IR and the backends carry instead of the class (see [Identity](#identity-is-the-qualified-python-name)) | `Dimension` instances below the frontend |
 | `DimensionRange` | a range on a dimension, `KDim.at(0, 10)`; a point is an index, `KDim(3)`. `field[KDim(5):KDim(10)]` is slice syntax for a range | `NamedRange` (`NamedIndex` for a point) |
 | `CartesianAxisIndex(AnyCartesianAxisIndex)` | a **declared Cartesian axis**: an index space with integer index arithmetic and exactly one staggered partner (see [Cartesian axis dimensions](#cartesian-axis-dimensions)). `AnyCartesianAxisIndex` is either cell class of such an axis, declared or derived | — (new; today `kind != LOCAL` is the nearest approximation, and it does not separate a Cartesian axis from a mesh location) |
-| `Staggered[D: CartesianAxisIndex]` | the axis's derived partner, at the half-integer positions of `D`; a real, interned class (see [`Staggered[D]`](#staggeredd)) | the `_Staggered` name prefix |
+| `Staggered[D: CartesianAxisIndex]` | the axis's derived partner, at the half-integer positions of `D`; a real class, built once when `D` is declared (see [`Staggered[D]`](#staggeredd)) | the `_Staggered` name prefix |
 | `LocalDimensionIndex(DimensionIndex)` | a local dimension: **owned** (declared nested in, or adopted by, its connectivity), or **owner-less** (optionally with `size=n`, which sets `max_neighbors = min_neighbors = n`); carries the neighbor counts | `Dimension(..., kind=LOCAL)`, `_CONST_DIM` |
 | `NeighborConnectivity[Domain, Codomain]` | the **static part of a neighbor table's type**: the shift handle in DSL code and the provider key; contains its `Local`; holds no data and is never instantiated | `FieldOffset`, the `V2EDim` convention |
 | `MultiDimensionIndex[D, *Ls]` | a position in the product of a primary and local dimensions, a tuple of indices; user-facing, nothing in the toolchain requires it | — (new; the iterator-embedded position dicts are keyed by dimension classes, not name strings) |
@@ -243,7 +243,8 @@ class DimensionMeta(type):
     def tag(cls) -> Tag:                       # identity, and the IR spelling
         return f"{cls.__module__}:{cls.__qualname__}"
     kind: DimensionKind
-    __hash__ = type.__hash__                   # __eq__ stays for `I == 5` -> Domain
+    def __eq__(cls, other): ...                # equal refs: same dimension; `I == 5` -> Domain
+    def __hash__(cls) -> int: ...              # from the ref
     def __add__(                               # I + 1, K + 0.5; a Cartesian axis only
         cls: type[AnyCartesianAxisIndex], offset: int | float
     ) -> Connectivity: ...
@@ -276,8 +277,8 @@ class LocalDimensionIndex(DimensionIndex):     # kind is LOCAL; `kind=LOCAL` els
 class MultiDimensionIndex[D: DimensionIndex, *Ls](tuple[D, *Ls]): ...   # shape checked at runtime
 
 
-# the TYPE_CHECKING form; at runtime a metaclass subscription builds the
-# interned classes, since a PEP 695 alias fails `issubclass` (ADR 0026)
+# the TYPE_CHECKING form; at runtime each declared axis builds its partner
+# class once, since a PEP 695 alias fails `issubclass` (ADR 0026)
 class Staggered[D: CartesianAxisIndex](AnyCartesianAxisIndex): ...
 
 Staggered[KDim]                                # KDim's derived partner;
@@ -354,46 +355,48 @@ already names a buffer's origin in gt4py (`__gt_origin__`).
 
 ### Identity is the qualified Python name
 
-A dimension's or connectivity's identity is the Python type; its tag is
+A dimension's or connectivity's identity is its qualified Python name; its tag is
 `f"{cls.__module__}:{cls.__qualname__}"` (except `Staggered[D]`, whose tag
 embeds its base's full tag, rule 1; a connectivity is *named in the IR* by its
-`offset_tag`, rule 7). The static view (checkers see nominal types) and the
-runtime view (equality is `is`) agree by construction, and the tag is a
-valid, unique IR string. This is the point on which this note supersedes
+`offset_tag`, rule 7). Two dimension classes are the same dimension iff their
+`DimensionRef`s are equal (rule 8), so the tag is a valid, unique IR string. This is
+the point on which this note supersedes
 [[shared/dimensions-as-types|dimensions as types]] and GridTools/gt4py#2844,
-which chose `(name, kind)` value equality plus an interning registry so that
-the test tree's many independently declared `IDim`s stay interchangeable.
-Under value equality the `typing` subscription cache aliases
-`Field[Dims[I]] is Field[Dims[I2]]` for two distinct same-named classes, so
-the static and runtime views disagree exactly there; under type identity
-that aliasing disappears. The cost is that the many function-local dummy
+which chose `(name, kind)` value equality on the *unqualified* name plus an interning
+registry so that the test tree's many independently declared `IDim`s stay
+interchangeable; under it, same-named dimensions from two modules are one dimension.
+The cost is that the many function-local dummy
 dimensions in `tests/next_tests` move to module level. The consequences,
 stated as rules:
 
-1. **Two levels, and nothing is imported from a tag.** Classes are the identity at the
-   Python edge: user code, embedded execution and program calls. Below it, type
+1. **Two levels, and nothing is imported from a tag.** Classes are what the
+   Python edge works on: user code, embedded execution and program calls. Below it, type
    specifications, the IR and the backends carry a `DimensionRef`, an interned value
    equal to another one if all its fields are; `dimension_ref(cls)` is the only
    conversion. `AxisLiteral` stores the ref, and its `value` (the tag) and `kind` are
    read-only properties of it. Details, and the `Staggered[D]` grammar: [[personal/egparedes/connectivities-as-types/connectivities-as-types_identity|the identity appendix]].
-2. **Types must be importable to be pickled.** Only the connectivities of an offset
-   provider still carry classes into a compile job. `<locals>` in a qualname is
-   rejected at class creation (for dimensions and connectivities), as an early
-   heuristic: a tag is the qualified name, which must be unique and lets the class
-   be pickled; pickle's own `save_global` stays the authoritative check. Interactive
-   `__main__` (REPL, notebooks, `python -c`) matters — every notebook declares its
-   dimensions there — so the process-pool runner (`BUILD_JOBS_MODE=process`)
-   detects a job that references such a class and, with a warning,
-   **compiles it in the calling thread** instead of failing in a spawn worker.
-3. **No registry.** Classes pickle by reference. The one narrow `copyreg` hook is
-   for `Staggered[D]`, whose bracketed qualname `save_global` cannot look up.
-4. **Fingerprints depend on qualified names, plus the `DimensionRef`.** A dimension is
-   deconstructed as its by-reference name *and* its ref, i.e. also its `kind` and
-   whether it is a Cartesian axis, so redefining one under the same name with another
-   kind or axis level does invalidate artifacts; a staggered dimension
-   is fingerprinted through its base. `base` cannot be flipped in place at all —
-   `Staggered[K]` is interned by base identity and its tag embeds the base tag, so a
-   different base is a different class. The axis level is included because the
+2. **Dimensions are declared at module level, with a `class` statement.** `<locals>`
+   in a qualname is rejected at class creation (for dimensions and connectivities): a
+   tag is the qualified name, which must be unique and lets the class be pickled. A
+   plain call of the metaclass is rejected too, as a guard against accidents. The body
+   of a dimension class is empty apart from a docstring and `kind`, since a class
+   rebuilt from its ref has nothing else.
+3. **No registry; a dimension pickles as its ref.** A `copyreg` reduction on the
+   dimension metaclasses (`Staggered[D]` included) pickles every dimension class as
+   its `DimensionRef`. Loading returns the already loaded class with that ref (a
+   `sys.modules` lookup, no import), else a synthesized equal one
+   (`common.synthesize_dimension`), so a dimension declared in an interactive
+   `__main__` (REPL, notebook, `python -c`) reaches a compile worker like any other.
+   By-value picklers such as `cloudpickle` cannot rebuild a dimension. The
+   process-pool runner still compiles in the calling thread, with a warning, a job
+   that references another class of an interactive `__main__`.
+4. **Fingerprints are the `DimensionRef`.** A dimension is deconstructed as its ref
+   only — qualified name, `kind`, whether it is a Cartesian axis and, for a staggered
+   one, its base — so a synthesized stand-in fingerprints like the class, a re-run
+   cell reuses artifacts unless the ref changed, and redefining a dimension with
+   another kind or axis level invalidates them. `base` cannot be flipped in place at
+   all: `Staggered[K]` is built from `K` and its tag embeds the base tag, so a
+   different base is a different dimension. The axis level is included because the
    frontend cache uses this fingerprint and index arithmetic depends on it. A connectivity
    declaration is fingerprinted *additionally* by its domain, codomain, `Local` and
    counts. Either way the ADR 0023 cache invalidates on module renames.
@@ -401,11 +404,11 @@ stated as rules:
    escape (`_`→`_u`, `.`→`_d`, `:`→`_c`, `[`→`_l`, `]`→`_r`); the obvious alternative is
    not injective.
 6. **Staggering is part of the dimension change.** The `_Staggered` name prefix
-   needs the name→class lookup that type identity removes, so `Staggered[D]` is a
+   needs a name→class lookup that qualified-name identity removes, so `Staggered[D]` is a
    real class and part of ADR 0030 (PR A), with its parameter bounded on a
    declared [Cartesian axis](#cartesian-axis-dimensions).
 
-   Rules 3–6 in full — the hook, the fingerprint deconstructors, the exhaustive
+   Rules 3–6 in full — pickling, the fingerprint deconstructors, the exhaustive
    mangling test and the `_Staggered` history — are in [[personal/egparedes/connectivities-as-types/connectivities-as-types_identity|the identity appendix]].
 7. **The IR names a connectivity by its `offset_tag`.** That is its local
    dimension's tag when it declares the local dimension: shifts, reductions
@@ -414,11 +417,13 @@ stated as rules:
    *sharing* another one's local dimension is named by its own tag, since the
    local tag already names the owner's table; for that case the backends have
    a fallback lookup, `connectivity_key_over` (see *The local dimension*).
-8. **Equality is identity for dimension operands.** `DimensionMeta.__eq__` returns
-   `NotImplemented` when the right operand is a dimension, so Python falls back to
-   `is` and `I == J` is always a `bool`. It builds a `Domain` only for an *integral*
-   right operand — `I == 5` — which is the one documented exception to "equality is
-   `is`". A `Domain` is a non-empty `Sequence`, hence truthy, so a container that
+8. **Dimension classes compare by ref.** `I == J` is a `bool`, `True` iff their
+   `DimensionRef`s are equal; `hash` follows. So a redefined class (a re-run cell,
+   `importlib.reload`) and a synthesized stand-in are the same dimension as the
+   original, while `is`, `isinstance`, `issubclass` and `match` keep Python's meaning.
+   Class identity is a rejected alternative in ADR 0030: rejecting a redefined class
+   in user code would need a separate check at every program call. `==` builds a
+   `Domain` only for an *integral* right operand — `I == 5` (ADR 22). A `Domain` is a non-empty `Sequence`, hence truthy, so a container that
    mixes integers and dimension classes misbehaves: `I in [5]` is `True` and
    `[3, 4].count(I) == 2`. The hazard is inherited from `main` and out of scope here;
    a raising `Domain.__bool__` would be a separate change, after a check of the
@@ -429,10 +434,9 @@ stated as rules:
    declarations with the same qualified name from different modules, or a
    redefinition, are simply different classes; no warning is issued, and
    `check_neighbor_table` hints "was the declaration redefined?" when a table
-   built for one is bound to the other. For dimensions, a re-run notebook cell gives
-   an *equal* ref for a *new* class, so a call compares the classes of its arguments
-   with the ones the definition declares, by identity and under `__debug__` only; two
-   different refs with one tag in a program are an error.
+   built for one is bound to the other. Dimensions differ here (rule 8): a
+   redefinition with an equal ref is the same dimension; two different refs with one
+   tag in a program are an error.
 
 ### Cartesian axis dimensions
 
@@ -530,10 +534,9 @@ ADR 0026 — the position convention, the shift rule and the backend treatment
 prefix on the dimension name to a class, whose parameter is the declared axis
 of [Cartesian axis dimensions](#cartesian-axis-dimensions).
 
-- **Runtime representation.** `Staggered[K]` is a real, interned class:
-  `Staggered` has a metaclass whose `__getitem__` builds one class per base
-  and caches it by base identity (with `setdefault`, so concurrent
-  compilation threads see one class). `Staggered[K]`'s only base is `Staggered`,
+- **Runtime representation.** `Staggered[K]` is a real class, built once when
+  `K` is declared and kept on it, so `Staggered[K]` always returns the same class
+  without a global cache. `Staggered[K]`'s only base is `Staggered`,
   which derives from `AnyCartesianAxisIndex` — so it is an axis by inheritance and
   deliberately *not* a subclass of `K`, so a `Field[Dims[Staggered[K]]]` is
   rejected where a `Field[Dims[K]]` is required; it has `base = K` and `K`'s
@@ -572,9 +575,9 @@ of [Cartesian axis dimensions](#cartesian-axis-dimensions).
   its staggered counterpart in one field or domain, and `order_dimensions`
   orders by the base, so a staggered field has the layout of its base.
 - **IR, serialization and fingerprints.** The tag is
-  `gt4py.next.common:Staggered[<base tag>]` — the one tag that is not a
-  qualified name. Its grammar, the `copyreg` hook and fingerprinting through
-  the base are in [[personal/egparedes/connectivities-as-types/connectivities-as-types_identity|the identity appendix]].
+  `gt4py.next.common.dimensions:Staggered[<base tag>]` (the module where `Staggered`
+  is declared) — the one tag that is not a qualified name. Its grammar, pickling
+  and fingerprinting through the base are in [[personal/egparedes/connectivities-as-types/connectivities-as-types_identity|the identity appendix]].
 - **Backends.** gtfn emits the staggered tag as a C++ alias of its base tag
   (`_add_staggered_aliases`), since its shift primitive can offset along an
   axis but not rename it. DaCe names map variables by the base
@@ -742,7 +745,7 @@ tables assign different neighbors to the same domain element. The model:
 | Embedded iterator | positions keyed by name strings; `SparseTag` | positions keyed by dimension classes; `SparseAxis(dim)` |
 | gtfn | `dim.value` lookups; `TagDefinition` per tag and per `neighbor_dim` | still a `TagDefinition` per offset tag (and per differing `neighbor_dim`, i.e. for sharers), named by `codegen_name(tag)`; sparse-argument lookups through `connectivity_key_over` |
 | DaCe | ~10 `offset_type.value` lookups; `Dimension(offset, LOCAL)` synthesized | `codegen_name` for array/symbol names; `connectivity_key_over`; a local dimension sized from its own table (`local_dimension_size`); no synthesis |
-| roundtrip backend | emits `gtx.Dimension("<name>")` / `offset("<tag>")` as source text | binds `<mangled>` axis names to the classes of the call's fields and connectivities (synthesized from the ref only for a dimension none of them has), and emits `<mangled> = offset("<tag>")` for offsets |
+| roundtrip backend | emits `gtx.Dimension("<name>")` / `offset("<tag>")` as source text | declares each axis itself, `<mangled> = common.synthesize_dimension(DimensionRef(...))`, equal to the class of the call's fields, and emits `<mangled> = offset("<tag>")` for offsets |
 | Provider | `Mapping[str, NeighborTable]`; `offset_provider_type: Mapping[str, NeighborConnectivityType]` | public: `{V2E: table}`, and `table_types={V2E: NeighborTableType(...)}` (`TableTypesLike`, normalized to `TableTypes = Mapping[Tag, NeighborTableType]`) for ahead-of-time compilation (a dotted tag string is also accepted; the type stays `Mapping[Any, …]`); internal: keyed by `offset_tag`, normalized at the entry points; no deprecation window (a migration script for ICON4Py instead) |
 
 ### What it deletes
@@ -782,10 +785,9 @@ raise, with why each loses:
 
 - **Keep every concept and fix only which string wins.** It enforces the tangle
   instead of removing it; no concept goes away.
-- **`(name, kind)` value equality with an interning registry.** It decouples the
-  Python type's identity from the IR's, so it needs a name-keyed registry and a
-  blanket `copyreg` hook to paper over the gap — and still cannot give a
-  nested `V2E.Local` a unique name.
+- **`(name, kind)` value equality with an interning registry.** Same-named
+  dimensions declared in two modules become interchangeable, it needs a name-keyed
+  registry, and it cannot give a nested `V2E.Local` a unique name.
 - **Static-only `max_neighbors` / `min_neighbors`.** Counts are not known statically:
   `fvm_nabla_setup.py` sizes `V2E` from the atlas mesh and ICON's skip values are
   configuration-dependent, so a static count forces duplicate classes or always-on
@@ -882,12 +884,16 @@ shifts lower with the offset's own tag, shift lowering is type-driven so
 module-qualified offsets (`a(mod.V2E)`) work, and a regression matrix
 {shift, `neighbor_sum`} × {tag ≠ variable name, tag ≠ local-dimension name}
 guards it. The rest is a stack of four GridTools/gt4py PRs, each meant to be
-green in CI on its own and based on the previous one. #2907 and the PRs above it still sit
-on an earlier state of #2899, without `DimensionRef`:
+green in CI on its own and based on the previous one, on top of two preparation PRs:
+GridTools/gt4py#3087 (`connectivities-as-types-1-preparation`: open named slices,
+the `cartesian_shift` helper and other preparations) and GridTools/gt4py#3088
+(`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`),
+both below #2899. #2907 and the PRs above it still sit on an earlier state of #2899,
+without `DimensionRef`:
 
 | PR | Branch | What |
 | --- | --- | --- |
-| A: GridTools/gt4py#2899 | `connectivities-as-types-2-dimension-classes` | `feat[next]`: a concrete dimension is a class identified by its qualified name (ADR 0030); `DimensionRef` values below the frontend, also in `AxisLiteral`, so nothing is imported from a tag; `codegen_name`; `CartesianAxisIndex` / `AnyCartesianAxisIndex` (both exported from `gtx`) and `Staggered[D: CartesianAxisIndex]`, with `__add__`/`__sub__` restricted to an axis statically and at runtime; `DimensionRange` (was `NamedRange`) and `Dimension.at`; class-identity check of call arguments; interactive-`__main__` fallback; `NamedIndex` and the dimension half of the mypy plugin removed; mypy typing case `cartesian_axis_levels`; `iterator.builtins.ConstList` (still of kind `LOCAL`) replaces the `_CONST_DIM` aliases; offset tag = local dimension tag = provider key in the tree |
+| A: GridTools/gt4py#2899 | `connectivities-as-types-2-dimension-classes` | `feat[next]`: a concrete dimension is a class identified by its qualified name (ADR 0030); `DimensionRef` values below the frontend, also in `AxisLiteral`, so nothing is imported from a tag; `codegen_name`; `CartesianAxisIndex` / `AnyCartesianAxisIndex` (both exported from `gtx`) and `Staggered[D: CartesianAxisIndex]`, with `__add__`/`__sub__` restricted to an axis statically and at runtime; `Dimension.at`; dimension classes equal by ref and pickled as refs (`synthesize_dimension`); `NamedIndex` and the dimension half of the mypy plugin removed; mypy typing case `cartesian_axis_levels`; `iterator.builtins.ConstList` (still of kind `LOCAL`) replaces the `_CONST_DIM` aliases; offset tag = local dimension tag = provider key in the tree |
 | B: GridTools/gt4py#2907 | `connectivities-as-types-3-neighbor-connectivity` | `feat[next]`: `NeighborConnectivity[Domain, Codomain]`, `LocalDimensionIndex` (and `DimensionKind.LOCAL` removed: a local's `kind` is `None`, localness comes from `common.is_local_dimension`, and `order_dimensions` ranks horizontal/local/vertical explicitly), `check_neighbor_table`, `local_dimension_of`, declaration fingerprinting; usable in the DSL; shared local dimensions, in the declarations and in the backends (`connectivity_key_over`, DaCe `local_dimension_size`); `NeighborTableType` and `ts.ShiftType`; pyright in the typing nox session, with `reportUnnecessaryTypeIgnoreComment: error` so a rejection that stops firing fails the run; ADR 0031 (planned number) |
 | C: GridTools/gt4py#2910 | `connectivities-as-types-6-class-keyed-providers` | `feat[next]!`: the tree and docs declare connectivities as classes; class-keyed offset providers with `check_offset_provider` at every entry point; `FieldOffset` removed; `as_offset(dim, field)` restricted to an `AnyCartesianAxisIndex`; `table_types` replaces `offset_provider_type`; migration script |
 | D: GridTools/gt4py#2912 | `connectivities-as-types-8-typed-positions` | `refactor[next]`: `MultiDimensionIndex` and typed embedded positions |
@@ -918,8 +924,8 @@ left to ICON4Py.
   bit vector; the alignment convention and its antisymmetry; why extents are
   declared; the six axis-level alternatives and the staggering follow-ups.
 - [[personal/egparedes/connectivities-as-types/connectivities-as-types_identity|What type identity costs the IR, pickle and codegen]]:
-  the mechanics behind Identity rules 1 and 3–6 — `DimensionRef`, the one
-  `copyreg` hook, fingerprinting, the injective codegen mangling and the
+  the mechanics behind Identity rules 1 and 3–6 — `DimensionRef`,
+  pickling as a ref, fingerprinting, the injective codegen mangling and the
   `Staggered[D]` tag grammar.
 - [[personal/egparedes/connectivities-as-types/connectivities-as-types_typing|Decisions made by running mypy and pyright]]:
   why `Local` is annotated nowhere and must be a `TypeAlias` when shared, what the

@@ -207,8 +207,8 @@ becomes expressible and needs a new `check_dims` rule; and it makes
 answers, so `I + 0.5` could not compute its own codomain and neither
 `as_non_staggered` nor the typed `dual()` would be well defined. It also spells a
 per-*pair* fact at every use site, so two modules can disagree about one grid, and
-it duplicates the whole bracketed-tag apparatus (a second interned family, tag
-grammar, `copyreg` hook and codegen escape). Parameterizing the alignment, if it
+it duplicates the whole bracketed-tag apparatus (a second derived family, tag
+grammar and codegen escape). Parameterizing the alignment, if it
 is done at all, is one class keyword on the declared axis — see
 [[personal/egparedes/connectivities-as-types/connectivities-as-types#open-questions--follow-ups|Open questions]].
 
@@ -242,7 +242,7 @@ Numbered as in the main note's *Open questions*.
    readable without the declaration, the frontend and embedded shift test matrix
    doubles, and the keyword would have to be folded into the dimension fingerprint.
    That last cost is now a known quantity rather than an open hole: Identity rule 4
-   fingerprints a dimension's `DimensionRef` alongside its by-reference name, so an
+   fingerprints a dimension by its `DimensionRef`, so an
    alignment would be one more field of the ref. Not in this stack.
 
 6. **`kind`'s remaining two jobs.** Once `LOCAL` leaves the enum, `kind` is a

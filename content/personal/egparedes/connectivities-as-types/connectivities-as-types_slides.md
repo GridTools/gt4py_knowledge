@@ -83,9 +83,9 @@ The class *contains* its local dimension and *is* its own provider key. Nothing 
 
 `tag = f"{cls.__module__}:{cls.__qualname__}"`
 
-- the static view (nominal types) and the runtime view (`is`) agree by construction
+- dimension classes with equal `DimensionRef`s are the same dimension: a re-run cell is no new dimension
 - below the frontend a dimension is a **`DimensionRef` value**: nothing is imported from a tag
-- pickling needs importable classes, so `<locals>` dimensions are rejected, and a redefinition is a *different* connectivity
+- a dimension pickles as its ref, so notebook dimensions reach compile workers; `<locals>` dimensions are rejected, and a redefined connectivity is a *different* connectivity
 - the IR names a connectivity by its `offset_tag` = its local dimension's tag, so shifts, reductions and sparse arguments find one table under **one** string
 
 → [Identity](connectivities-as-types#identity-is-the-qualified-python-name)
@@ -164,6 +164,7 @@ Of ten cross-object identity constraints: **six dissolve**, three collapse into 
 
 | PR | Contents |
 | --- | --- |
+| #3087, #3088 | preparations, `NamedRange` → `DimensionRange` |
 | A #2899 | dimensions as classes, `DimensionRef`, `Staggered[D]`, ADR 0030 |
 | B #2907 | `NeighborConnectivity`, `LocalDimensionIndex`, ADR 0031 (planned) |
 | C #2910 | class-keyed providers, `FieldOffset` removed, migration script |
