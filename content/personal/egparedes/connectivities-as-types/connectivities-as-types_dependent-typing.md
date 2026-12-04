@@ -282,7 +282,7 @@ proved.
 | --- | --- | --- |
 | `Vert<g>` — index type of a mesh entity | `Dimension("Vertex")`, identity by `(value, kind)` | the class `V(DimensionIndex)`; identity is the class (a **brand**, §7) |
 | `Fin<degree(g, v)>` — local slot, depends on `g` *and* `v` | `V2EDim = Dimension("V2E", LOCAL)`, a free name | `V2E.Local`: depends on the **declaration** `V2E` (nominally, by nesting), not on `g` or `v` |
-| `degree(g, v)` bounded by the padded row length | `max_neighbors` on the table's type | `max_neighbors` / `min_neighbors`: optional class keywords stored on `V2E.Local`, else taken from the table |
+| `degree(g, v)` bounded by the padded row length | `max_neighbors` on the table's type | `max_neighbors` / `min_neighbors`: optional class keywords on the declaration (its `ConnectivityRef`), else taken from the table |
 | `Option`-valued slots of a padded ragged row | `skip_value` (−1) in the table | same; if `min_neighbors` is declared, skip values must be present iff `min_neighbors < max_neighbors` |
 | `NeighborOrder<g>` — the enumeration | a `NeighborTable` / `NdArrayConnectivityField` | unchanged: the table *is* the enumeration and, in §6's inverted presentation, the graph |
 | `(v : Vert<g>) -> Fin<degree(g, v)> -> double` — slot-addressed field | `Field[Dims[V, V2EDim], float]` | `Field[Dims[V, V2E.Local], float]` |
@@ -366,13 +366,14 @@ relaxation of "one table per declaration per binding context". `C2CE` (cell → 
 `C2E.Local` so that its results combine with `C2E`-shaped sparse fields.
 Sharing a slot type across two connectivities is only sound if both tables
 enumerate each cell's fiber in the same order and pad it in the same places.
-The type checker cannot see this; the bind-time check (`check_offset_provider`)
-requires tables over one shared local dimension to have the same width and
-skip-value presence and — where a program is compiled — skip values at the
-same positions, and reductions over the shared axis take that structure from any
-bound table over it. Note what this does *not* check: that the two tables list
-each cell's neighbors in the same *order* — §6's bijection — which is again a
-property of the mesh generator.
+The type checker cannot see this; the bind-time check
+(`check_shared_local_dimensions`, run by `offset_provider_to_type` and
+`connectivity_key_over`) requires tables over one shared local dimension to have
+the same domain, width and skip-value presence, and reductions over the shared axis
+take that structure from any bound table over it. Note what this does *not* check:
+where the skip values are, and that the two tables list each cell's neighbors in
+the same *order* — §6's bijection — which are again properties of the mesh
+generator (ADR 0031 leaves them to the user).
 
 ### Evidence lifetime
 

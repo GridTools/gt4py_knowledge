@@ -35,7 +35,7 @@ status: draft
 > **Implementation.** The design below is implemented on the stacked
 > GridTools/gt4py PRs listed in [Implementation](#implementation) (top branch
 > `connectivities-as-types-8-typed-positions`), with ADR 0030 (dimensions as
-> nominal types) and ADR 0031 (connectivities as types; planned number). The *Problem* section
+> nominal types) and ADR 0031 (connectivities as types). The *Problem* section
 > and the constraint catalogue in the appendix
 > [[personal/egparedes/connectivities-as-types/connectivities-as-types_research|Tag and name constraints — full catalogue]]
 > describe gt4py `main` (`b3c53fa7e`, v1.2.2), the tree the stack is based on.
@@ -152,11 +152,12 @@ what is one idea — *a mapping between two index spaces, plus a name for it*.
 | --- | --- | --- |
 | `DimensionIndex` | a dimension is a subclass, an index along it an instance (ADR 0030); the root — mesh locations, axes and local dimensions are all subclasses, so every `type[DimensionIndex]` annotation at the Python edge keeps its meaning | `Dimension` instances |
 | `DimensionRef` | an immutable, interned value naming a dimension class (module, qualname, `kind`, whether it is a Cartesian axis, staggered base); what type specifications, the IR and the backends carry instead of the class (see [Identity](#identity-is-the-qualified-python-name)) | `Dimension` instances below the frontend |
+| `ConnectivityRef` | the immutable, interned value of a connectivity declaration (module, qualname, the `DimensionRef`s of its domain, codomain and local dimension, and its counts); what type specifications, `NeighborTableType` and the backends carry instead of the class | — (new) |
 | `DimensionRange` | a range on a dimension, `KDim.at(0, 10)`; a point is an index, `KDim(3)`. `field[KDim(5):KDim(10)]` is slice syntax for a range | `NamedRange` (`NamedIndex` for a point) |
 | `CartesianAxisIndex(AnyCartesianAxisIndex)` | a **declared Cartesian axis**: an index space with integer index arithmetic and exactly one staggered partner (see [Cartesian axis dimensions](#cartesian-axis-dimensions)). `AnyCartesianAxisIndex` is either cell class of such an axis, declared or derived | — (new; today `kind != LOCAL` is the nearest approximation, and it does not separate a Cartesian axis from a mesh location) |
 | `Staggered[D: CartesianAxisIndex]` | the axis's derived partner, at the half-integer positions of `D`; a real class, built once when `D` is declared (see [`Staggered[D]`](#staggeredd)) | the `_Staggered` name prefix |
-| `LocalDimensionIndex(DimensionIndex)` | a local dimension: **owned** (declared nested in, or adopted by, its connectivity), or **owner-less** (optionally with `size=n`, which sets `max_neighbors = min_neighbors = n`); carries the neighbor counts | `Dimension(..., kind=LOCAL)`, `_CONST_DIM` |
-| `NeighborConnectivity[Domain, Codomain]` | the **static part of a neighbor table's type**: the shift handle in DSL code and the provider key; contains its `Local`; holds no data and is never instantiated | `FieldOffset`, the `V2EDim` convention |
+| `LocalDimensionIndex(DimensionIndex)` | a shorthand for a dimension of kind `LOCAL`, nested in its connectivity or declared on its own; a plain dimension, with no owner, sharers, counts or size (see [The local dimension](#the-local-dimension)) | `Dimension(..., kind=LOCAL)` |
+| `NeighborConnectivity[Domain, Codomain]` | the **static part of a neighbor table's type**: the shift handle in DSL code and the provider key; contains its `Local` and carries the optional counts; compares by its `ConnectivityRef`; holds no data and is never instantiated | `FieldOffset`, the `V2EDim` convention |
 | `MultiDimensionIndex[D, *Ls]` | a position in the product of a primary and local dimensions, a tuple of indices; user-facing, nothing in the toolchain requires it | — (new; the iterator-embedded position dicts are keyed by dimension classes, not name strings) |
 
 A declaration is not a concept beside the neighbor table: it is the half of
@@ -213,15 +214,18 @@ derived from the declaration. It is built where a table is bound
 (`check_neighbor_table`, `offset_provider_to_type`) or given directly for
 ahead-of-time compilation (`table_types`), never authored next to the declaration.
 A table alone cannot name its declaration — a sharer's table has the owner's domain
-dims and a different codomain — so the record is built from the provider key,
-taking whichever of the local dimension's `owner` or `sharers` the key names. A
+dims and a different codomain — so it is bound where both are known: by
+`check_neighbor_table`, or by `offset_provider_to_type(provider, declarations)`,
+which binds the table under each declaration's `offset_tag` to it. A
 table bound under a name no declaration answers to (hand-written IR) still gets a
 `NeighborTableType`; what falls back is its `connectivity` field, which then holds
 the structural base `ConnectivityType` rather than a declaration, so `dtype`,
 `skip_value` and `max_neighbors` survive for compilation to consume. That
 structural type is also what `NeighborTable.__gt_type__()` returns and what types
-general connectivity values such as the index field of `as_offset`. It is what fingerprints a compiled variant: the owner's and a sharer's
-record over one table fingerprint differently.
+general connectivity values such as the index field of `as_offset`. Below the
+frontend the toolchain is called with the runtime provider only, so it types tables
+structurally there; both forms give a backend the same domain, codomain, dtype, skip
+value and count (ADR 0031).
 
 `ts.ShiftType` is what `V2E`, `V2E[1]`, `I + 1`, `K + 0.5` and `as_offset(K, f)`
 type as during FOAST deduction, and what the lowering reads to emit `OffsetLiteral`
@@ -266,12 +270,9 @@ class CartesianAxisIndex(AnyCartesianAxisIndex):
     ...                                        # a *declared* axis; `Staggered` takes these
 
 
-class LocalDimensionIndex(DimensionIndex):     # kind is LOCAL; `kind=LOCAL` elsewhere is an error
-    owner: ClassVar[type[NeighborConnectivity] | None]   # None: owner-less; set by the owner
-    sharers: ClassVar[tuple[type[NeighborConnectivity], ...]]   # later declarations over it
-    max_neighbors: ClassVar[int | None]        # the counts live here, not on the connectivity
-    min_neighbors: ClassVar[int | None]        # min == max  <=>  no skip values
-    def __init_subclass__(cls, *, size: int | None = None): ...   # size: max = min = size
+class LocalDimensionIndex(DimensionIndex):     # kind is LOCAL; a subclass with another kind
+    ...                                        #   is an error. A plain dimension: no owner,
+                                               #   sharers, counts or size (ADR 0031)
 
 
 class MultiDimensionIndex[D: DimensionIndex, *Ls](tuple[D, *Ls]): ...   # shape checked at runtime
@@ -286,15 +287,25 @@ Staggered[KDim]                                # KDim's derived partner;
 
 
 # ── connectivities (ADR 0031) ─────────────────────────────────────────────
+@dataclass(frozen=True)
+class ConnectivityRef:                         # interned; what the toolchain carries
+    module: str; qualname: str
+    domain: DimensionRef; codomain: DimensionRef; local: DimensionRef
+    max_neighbors: int | None; min_neighbors: int | None
+    owns_local: bool                           # property: `local` is `<qualname>.Local`
+    offset_tag: Tag                            # property: local.tag if owns_local else tag
+
+
 class ConnectivityMeta(type):
     tag: Tag                                   # the declaration's qualified name
     offset_tag: Tag                            # how the IR names it, see "Identity"
     domain: Dimension; codomain: Dimension     # read from the base subscription
+    def __eq__(cls, other): ...                # equal ConnectivityRefs: same connectivity
+    def __hash__(cls) -> int: ...              # from the ref
     def __call__(cls, *a, **kw) -> NoReturn: ...        # no instances
-    def __getitem__(cls, item): ...            # V2E[1] = bound_table()[Local(1)] in embedded;
-                                               # NC[V, E] forwarded to __class_getitem__
-    def __gt_type__(cls) -> ts.ShiftType: ...   # Shift[offset_tag: Codomain -> (Domain, Local)]
-    def bound_table(cls) -> NeighborTable: ... # the table bound in the current embedded run
+    def __getitem__(cls, item): ...            # V2E[1]: the frontend's neighbor selector in
+                                               # embedded; NC[V, E] -> __class_getitem__
+    # typed by `type_translation.from_value`: Shift[offset_tag: Codomain -> (Domain, Local)]
 
 
 class NeighborConnectivity[Domain: DimensionIndex, Codomain: DimensionIndex](
@@ -303,7 +314,7 @@ class NeighborConnectivity[Domain: DimensionIndex, Codomain: DimensionIndex](
     # every subclass declares `Local` (a nested class or a TypeAlias); it is
     # deliberately *not* annotated here, see "The local dimension"
     def __init_subclass__(cls, *, max_neighbors=None, min_neighbors=None): ...
-    # writes Local.owner and the counts onto Local; subclassing a declaration is an error
+    # builds the ConnectivityRef; writes nothing onto Local; the body holds Local only
 
 
 def check_neighbor_table(connectivity, table_or_type) -> NeighborTableType: ...   # A6–A8 as one check
@@ -330,7 +341,7 @@ class C2CE(NeighborConnectivity[C, CE]):       # a flattened sparse pattern:
     Local: typing.TypeAlias = C2E.Local        # shares C2E's neighbor axis
 
 
-class LsqUnk(LocalDimensionIndex, size=3): ...                       # owner-less local axis
+class LsqUnk(LocalDimensionIndex): ...         # a local axis declared on its own
 
 
 @field_operator
@@ -380,7 +391,8 @@ stated as rules:
    tag is the qualified name, which must be unique and lets the class be pickled. A
    plain call of the metaclass is rejected too, as a guard against accidents. The body
    of a dimension class is empty apart from a docstring and `kind`, since a class
-   rebuilt from its ref has nothing else.
+   rebuilt from its ref has nothing else; that of a connectivity holds its `Local`
+   and a docstring, since its ref is all the toolchain sees.
 3. **No registry; a dimension pickles as its ref.** A `copyreg` reduction on the
    dimension metaclasses (`Staggered[D]` included) pickles every dimension class as
    its `DimensionRef`. Loading returns the already loaded class with that ref (a
@@ -389,7 +401,9 @@ stated as rules:
    `__main__` (REPL, notebook, `python -c`) reaches a compile worker like any other.
    By-value picklers such as `cloudpickle` cannot rebuild a dimension. The
    process-pool runner still compiles in the calling thread, with a warning, a job
-   that references another class of an interactive `__main__`.
+   that references another class of an interactive `__main__`. A connectivity
+   declaration has no reducer: it pickles by reference, like any class, and the
+   toolchain carries its `ConnectivityRef`, pickled by value, instead.
 4. **Fingerprints are the `DimensionRef`.** A dimension is deconstructed as its ref
    only — qualified name, `kind`, whether it is a Cartesian axis and, for a staggered
    one, its base — so a synthesized stand-in fingerprints like the class, a re-run
@@ -398,8 +412,8 @@ stated as rules:
    all: `Staggered[K]` is built from `K` and its tag embeds the base tag, so a
    different base is a different dimension. The axis level is included because the
    frontend cache uses this fingerprint and index arithmetic depends on it. A connectivity
-   declaration is fingerprinted *additionally* by its domain, codomain, `Local` and
-   counts. Either way the ADR 0023 cache invalidates on module renames.
+   declaration is fingerprinted by its `ConnectivityRef`: qualified name, the refs of
+   its domain, codomain and local dimension, and its counts. Either way the ADR 0023 cache invalidates on module renames.
 5. **Codegen names need injective mangling.** `codegen_name(tag)` is a prefix
    escape (`_`→`_u`, `.`→`_d`, `:`→`_c`, `[`→`_l`, `]`→`_r`); the obvious alternative is
    not injective.
@@ -411,11 +425,13 @@ stated as rules:
    Rules 3–6 in full — pickling, the fingerprint deconstructors, the exhaustive
    mangling test and the `_Staggered` history — are in [[personal/egparedes/connectivities-as-types/connectivities-as-types_identity|the identity appendix]].
 7. **The IR names a connectivity by its `offset_tag`.** That is its local
-   dimension's tag when it declares the local dimension: shifts, reductions
+   dimension's tag when it *owns* the local dimension, i.e. declares it as its
+   nested `Local` (`ConnectivityRef.owns_local`): shifts, reductions
    and sparse arguments then all find the table under **one** string, so the
    backends' A3/A4 lookups are correct without touching them. A connectivity
-   *sharing* another one's local dimension is named by its own tag, since the
-   local tag already names the owner's table; for that case the backends have
+   *sharing* another one's local dimension, or *adopting* one declared on its own,
+   is named by its own tag, since the local tag already names the owner's table
+   and two adopters would collide on it; for that case the backends have
    a fallback lookup, `connectivity_key_over` (see *The local dimension*).
 8. **Dimension classes compare by ref.** `I == J` is a `bool`, `True` iff their
    `DimensionRef`s are equal; `hash` follows. So a redefined class (a re-run cell,
@@ -430,13 +446,12 @@ stated as rules:
    `if domain:` call sites, where truthiness today means "has a dimension".
    Class-keyed providers hold only classes and tag strings, and a `str` compares
    unequal to a class, so they are not affected.
-9. **Same-named declarations are different connectivities.** Two
-   declarations with the same qualified name from different modules, or a
-   redefinition, are simply different classes; no warning is issued, and
-   `check_neighbor_table` hints "was the declaration redefined?" when a table
-   built for one is bound to the other. Dimensions differ here (rule 8): a
-   redefinition with an equal ref is the same dimension; two different refs with one
-   tag in a program are an error.
+9. **Declarations compare by `ConnectivityRef`**, as dimensions do by theirs
+   (rule 8); `hash` and the fingerprint follow. A declaration re-run unchanged (a
+   notebook cell) is the same connectivity; one re-run with other dimensions or
+   counts is a different one, so artifacts compiled for the old one are not reused.
+   Two different declarations under one `offset_tag` in a program are an error, as
+   are two different dimension refs with one tag.
 
 ### Cartesian axis dimensions
 
@@ -499,26 +514,16 @@ The self-type costs two definition-site suppressions, one per checker; P4 of
 [`staggered_probe.py`](staggered_probe.py) pins it down and
 [[personal/egparedes/connectivities-as-types/connectivities-as-types_typing|the typing appendix]] records both diagnostics.
 
-`kind` **shrinks.** It carries four jobs today: `LOCAL` marks a neighbor axis;
+`kind` **should shrink.** It carries four jobs today: `LOCAL` marks a neighbor axis;
 `order_dimensions` sorts by `(kind, as_non_staggered(dim).value)`, so it decides
 memory layout order (constraint F4; #2899 sorts by
 kind rank, then base qualname, then base tag, so the module only breaks ties between equal qualnames); `order_dimensions` also uses it to enforce
 at most one `LOCAL` dimension; and `VERTICAL` names the scan axis and, by
-convention, the undecomposed one. The first and third are now class facts —
-`kind == LOCAL` iff `issubclass(d, LocalDimensionIndex)` — so **`LOCAL` leaves the
-enum**: `kind` becomes `HORIZONTAL | VERTICAL`, annotated
-`ClassVar[DimensionKind | None]`, and a local dimension's `kind` is `None` —
-passing `kind=` when declaring one is a `TypeError`. `None` rather than
-`HORIZONTAL` so that every existing `kind == HORIZONTAL` / `kind != VERTICAL`
-comparison in gtfn, the nanobind bindings and DaCe keeps its exact current
-meaning instead of silently counting a sparse field's local axis as horizontal.
-Because `None` is not orderable against the enum, `order_dimensions` computes the
-rank explicitly — horizontal, then local, then vertical — rather than sorting on
-`kind` directly; **the order must not move**, or sparse-field layout moves with
-it. A helper `common.is_local_dimension(dim)` replaces the `kind is LOCAL` checks,
-and the printed form (`Local[local]`) and the DaCe map variable
-(`i_<name>_gtx_localdim`) are derived from the class (PR B, where
-`LocalDimensionIndex` lands). What is left is the layout key and the "vertical"
+convention, the undecomposed one. The first stays a `kind` fact (ADR 0031): a
+dimension is local iff its `kind` is `LOCAL`, because a stand-in synthesized from a
+ref cannot subclass the user's `LocalDimensionIndex`, so localness has to be data on
+the ref, and the kind already is. `LocalDimensionIndex` is a shorthand for it; a
+subclass with another `kind=` is a `TypeError`. What could still leave `kind` is the layout key and the "vertical"
 role, which belong to the field and to the program respectively — see
 [Open questions](#open-questions--follow-ups).
 
@@ -595,10 +600,9 @@ The connectivity *type* conceptually depends on the *table*: two different
 tables assign different neighbors to the same domain element. The model:
 
 - The class `V2E` is a **declaration**. Its static part — `V2E.domain`,
-  `V2E.codomain`, `V2E.Local`, and *optionally* the counts
-  `V2E.Local.max_neighbors` / `V2E.Local.min_neighbors` (they are stored on
-  the local dimension; `V2E.max_neighbors` does not exist) — is what
-  compilation sees. Declared counts are a constraint on the table; undeclared
+  `V2E.codomain`, `V2E.Local`, and *optionally* the counts `max_neighbors` /
+  `min_neighbors` (class keywords, kept in its `ConnectivityRef`; the local
+  dimension carries none) — is what compilation sees. Declared counts are a constraint on the table; undeclared
   ones are simply taken from the bound table's `NeighborTableType` when
   a variant is compiled. Binding never writes anything back to the class.
 - Why the counts are not static-only. Two in-tree and in-ICON facts: the
@@ -636,6 +640,21 @@ tables assign different neighbors to the same domain element. The model:
   connectivity tag* are unchanged; those keyed by a *local dimension*
   (reductions, sparse and list arguments) find the table through
   `connectivity_key_over`.
+- **Checked where declarations meet.** A declaration does not know the others,
+  so they are checked when the frontend lowers a program (`past_to_gtir`): it
+  calls `offset_provider_to_type(provider, declarations)` with the declarations
+  the program references — the `NeighborConnectivity` classes among its closure
+  variables, collected through the field operators it calls, and those reached
+  through a module or another namespace (`a(mesh.V2E)`). That checks the table
+  under each declaration's `offset_tag` with `check_neighbor_table`, rejects two
+  different declarations under one `offset_tag`, and requires declarations over one
+  local dimension to have one domain and equal declared counts. For every local
+  dimension, with or without declarations, `check_shared_local_dimensions` requires
+  the tables over it to have the same domain, width and, all or none, skip values;
+  `connectivity_key_over` runs it for the one dimension it looks up, which is how
+  embedded execution notices. Where the skip values are is not checked (ADR 0031).
+  Embedded execution checks tables against declarations only once providers are
+  keyed by the declaration (PR C).
 - **Validated at the boundary.** `check_offset_provider` runs at *every* entry
   point, including the iterator `fendef`, `FieldOperatorFromFoast` and the DaCe
   orchestration's `CompilationOptions.connectivities`. Its result is remembered
@@ -645,8 +664,7 @@ tables assign different neighbors to the same domain element. The model:
   replaced at the same address. Reading the tables — comparing skip positions,
   below — happens only where a program is compiled, not on the call path. It
   calls `check_neighbor_table` per declaration, which checks the domain
-  `(Domain, Local)` and the codomain by class identity (with a hint when a
-  declaration looks redefined), an integral dtype, `max_neighbors` equal to
+  `(Domain, Local)` and the codomain by ref, an integral dtype, `max_neighbors` equal to
   the table's width and `min_neighbors` not above it if declared, and — only
   when `min_neighbors` is declared — that the table has a skip value iff
   `min_neighbors <` its width. Skip values are judged on the table's *type*:
@@ -666,7 +684,8 @@ tables assign different neighbors to the same domain element. The model:
 - `V2E.Local` **must be given explicitly** in the class body — a nested
   `class Local(LocalDimensionIndex): ...`, or an existing local dimension to
   adopt or share (below); `__init_subclass__` verifies it (a missing `Local`
-  is a `TypeError`) and sets `Local.owner`. There is no generated form. This
+  is a `TypeError`) and builds the declaration's `ConnectivityRef`; nothing is
+  written onto `Local`. There is no generated form. This
   is settled by running both checkers on
   [`typing_probe.py`](typing_probe.py): an explicitly
   declared nested `Local` is a real, distinct type under mypy `--strict` and
@@ -676,7 +695,7 @@ tables assign different neighbors to the same domain element. The model:
   annotated `ClassVar[type[LocalDimensionIndex]]` on the base is rejected by
   both as *not valid as a type* — the very error class ADR 0030 exists to
   remove. Two lines per connectivity buy a real type; ICON4Py has 16
-  declarations. Its tag is `<owner tag>.Local`, unique by construction.
+  declarations. Its tag is `<declaration tag>.Local`, unique by construction.
 - `Local` is **not** passed through the base subscription
   (`NeighborConnectivity[V, "V2E.Local", E]`): mypy accepts that string
   forward reference, pyright reports `Class definition for "V2E" depends on
@@ -690,10 +709,23 @@ tables assign different neighbors to the same domain element. The model:
   parameters: Python has no integer-valued type parameters, and nothing
   static needs the count — what must be in the type is *which* local
   dimension.
-- **Owner-less local dimensions** exist: `class LsqUnk(LocalDimensionIndex, size=3)`
-  has `owner = None`, `min == max == size`, no skip values, and never appears
-  in the provider — unless a connectivity later adopts it, which makes it
-  owned. `size` is optional; an owner-less local without it has no counts. ICON4Py needs this today: `LsqUnkDim` (`dimension.py:18`,
+- **A local dimension is a plain dimension** (ADR 0031): it records no owner, no
+  sharers, no counts and no size, since a class rebuilt from its ref would lose
+  them. A declaration *owns* the `Local` nested in it; one that *shares*
+  another's (`Local: TypeAlias = C2E.Local`) or *adopts* one declared on its own
+  (`Local: TypeAlias = LsqCoeff`) is named by its own tag (Identity, rule 7).
+  Connectivities over one local dimension must have the same domain and neighbor
+  structure (count, and skip values at the same positions); their codomains are
+  free. This is checked where declarations meet (Binding model), not when they are
+  declared.
+- **`DimensionKind.LOCAL` stays.** `LocalDimensionIndex` is a shorthand for it, not
+  the test: a dimension is local iff its `kind` is `LOCAL`, so a
+  `DimensionIndex, kind=LOCAL` class, a `DimensionRef` and a stand-in synthesized
+  from it are local too. Localness as a class is a rejected alternative in ADR
+  0031, since a stand-in cannot subclass the user's base classes.
+- **Local dimensions declared on their own** exist: `class LsqUnk(LocalDimensionIndex)`
+  indexes no table, has no size of its own, and never appears in the provider —
+  unless a connectivity adopts it. ICON4Py needs this today: `LsqUnkDim` (`dimension.py:18`,
   LOCAL kind, "number of least-squares unknowns") is the middle axis of a
   coefficient field over `(CellDim, LsqUnkDim, C2E2CDim)` and indexes no
   table; `RBFDimension` is an enum of stencil sizes that plays the same role.
@@ -701,12 +733,11 @@ tables assign different neighbors to the same domain element. The model:
   not a connectivity; declaring them non-LOCAL instead would make them domain
   dimensions requiring a range in every program domain and would change
   ICON4Py's memory layout for those fields. (Backend support for sparse fields
-  over an owner-less axis *other than* `ConstList` is not part of the stack:
+  over such an axis *other than* `ConstList` is not part of the stack:
   such a field still needs some bound table over its axis.)
 - `_CONST_DIM` is replaced by `iterator.builtins.ConstList`, one class used by iterator
-  embedded and the DaCe lowering. #2899 declares it as a `DimensionIndex` of kind
-  `LOCAL`; #2907 is to make it an owner-less `LocalDimensionIndex, size=1`, refused as
-  an adopted `Local`. (Type inference still
+  embedded and the DaCe lowering, declared as a `DimensionIndex` of kind `LOCAL`. It
+  indexes no table and is never in a provider. (Type inference still
   represents a constant list as `ListType(offset_type=None)`.)
 - `neighbor_sum(..., axis=V2E.Local)` — the local axis stays **explicit**.
   `axis=V2E` as sugar is deliberately not offered; it would blur the two
@@ -737,11 +768,11 @@ tables assign different neighbors to the same domain element. The model:
 | Layer | Before | After |
 | --- | --- | --- |
 | Frontend declaration | `Dimension(LOCAL)` + `FieldOffset` + provider key | one class |
-| Frontend types | `ts.OffsetType(source, target)`, tag dropped | `ts.ShiftType(domain, codomain, tag)` produced by the class (`__gt_type__`), `tag` set to `offset_tag`; `V2E.Local` in DSL code types as the local dimension |
+| Frontend types | `ts.OffsetType(source, target)`, tag dropped | `ts.ShiftType(codomain, domain, tag)` from the declaration's `ConnectivityRef` (`type_translation.from_value`), `tag` set to `offset_tag`; `V2E.Local` in DSL code types as the local dimension |
 | FOAST → GTIR | shift tag = **Python variable name** | tag = `offset_tag`; the variable name is irrelevant (GridTools/gt4py#2898) |
 | ITIR | `OffsetLiteral(str)` + dict lookup; `AxisLiteral(value, kind)` | `OffsetLiteral(offset_tag)`, unchanged node; `AxisLiteral(dim: DimensionRef)`, with `value` and `kind` derived |
 | ITIR types | `ListType.offset_type: Dimension` | unchanged (already the local dim) |
-| Embedded field | `get_offset(provider, axis.value)` | table over the local dimension (`connectivity_key_over`); `V2E.bound_table()` |
+| Embedded field | `get_offset(provider, axis.value)` | table over the local dimension (`connectivity_key_over`); `V2E[i]` through a neighbor selector the frontend registers |
 | Embedded iterator | positions keyed by name strings; `SparseTag` | positions keyed by dimension classes; `SparseAxis(dim)` |
 | gtfn | `dim.value` lookups; `TagDefinition` per tag and per `neighbor_dim` | still a `TagDefinition` per offset tag (and per differing `neighbor_dim`, i.e. for sharers), named by `codegen_name(tag)`; sparse-argument lookups through `connectivity_key_over` |
 | DaCe | ~10 `offset_type.value` lookups; `Dimension(offset, LOCAL)` synthesized | `codegen_name` for array/symbol names; `connectivity_key_over`; a local dimension sized from its own table (`local_dimension_size`); no synthesis |
@@ -754,9 +785,7 @@ tables assign different neighbors to the same domain element. The model:
 at the strict entry points); the `_Staggered` prefix and its string sniffing
 (replaced by the `Staggered[D]` class and a small `<owner>[<base>]` tag
 grammar); `_CONST_DIM` as a magic name; the separate `value` and `kind` fields of `AxisLiteral`;
-`SparseTag`; `NamedIndex` and the dimension half of the mypy plugin;
-`DimensionIndex(kind=LOCAL)` as a way to declare a local dimension, and the
-`LOCAL` member of `DimensionKind` itself (derived from `LocalDimensionIndex`); and the
+`SparseTag`; `NamedIndex` and the dimension half of the mypy plugin; and the
 convention that `V2EDim = Dimension("V2E", LOCAL)` must sit next to
 `V2E = FieldOffset("V2E", ...)`; the names `ts.OffsetType` (now
 `ts.ShiftType`, with `domain`/`codomain` instead of the inverted
@@ -768,7 +797,8 @@ re-fielded `ts.OffsetType`): the frontend shift type and the runtime
 connectivity objects (see
 [What stays, and why](#what-stays-and-why)); `iterator.runtime.offset("...")`
 (the iterator-level API names offsets by string, like the IR); and
-string-keyed providers *below* the entry points.
+string-keyed providers *below* the entry points; `DimensionKind.LOCAL`, which
+marks a local dimension (ADR 0031).
 
 The Cartesian `FieldOffset` goes together with the unstructured one:
 Cartesian shifts were already `Dim + i`, and `as_offset` takes the
@@ -777,7 +807,7 @@ dimension, `as_offset(KDim, field)`.
 
 ## Alternatives considered
 
-Eight alternatives are recorded in [[personal/egparedes/connectivities-as-types/connectivities-as-types_alternatives|the alternatives appendix]],
+Nine alternatives are recorded in [[personal/egparedes/connectivities-as-types/connectivities-as-types_alternatives|the alternatives appendix]],
 two more on the spelling of `Local` in [[personal/egparedes/connectivities-as-types/connectivities-as-types_typing|the typing appendix]] §4, and the
 six concerning the axis levels and `Staggered[D]` in
 [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]] §6. The three a reviewer is most likely to
@@ -802,7 +832,7 @@ raise, with why each loses:
   `Staggered[D]` ([above](#staggeredd)); its semantics are unchanged, and
   [Cartesian axis dimensions](#cartesian-axis-dimensions) states the structure they encode.
 - **ADR 0030 (Dimensions as nominal types)** and **ADR 0031 (Connectivities
-  as types; planned number)** record this design in the gt4py tree.
+  as types)** record this design in the gt4py tree.
 - **ADR 0023 (build cache).** Fingerprints depend on qualified names, so the
   cache invalidates on module renames (Identity, rule 4).
 
@@ -841,9 +871,9 @@ with the reasoning, so that a later reader does not reopen them.
    establishes as a pattern rather than an obstacle. See
    [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]].
    Not in this stack.
-6. **`kind`'s remaining two jobs.** Once `LOCAL` leaves the enum, `kind` is a
-   layout sort key and a name for the scan axis — properties of the field and of
-   the program, not of the dimension. Every candidate *addition* belongs to the
+6. **`kind`'s other two jobs.** Besides marking a local dimension (`LOCAL` stays,
+   ADR 0031), `kind` is a layout sort key and a name for the scan axis — properties
+   of the field and of the program, not of the dimension. Every candidate *addition* belongs to the
    grid, the program or the range, so `kind` should shrink rather than grow. The
    argument is in [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]] §7, and SGRID's
    treatment of the vertical is external evidence for it
@@ -888,13 +918,14 @@ green in CI on its own and based on the previous one, on top of two preparation 
 GridTools/gt4py#3087 (`connectivities-as-types-1-preparation`: open named slices,
 the `cartesian_shift` helper and other preparations) and GridTools/gt4py#3088
 (`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`),
-both below #2899. #2907 and the PRs above it still sit on an earlier state of #2899,
-without `DimensionRef`:
+both below #2899. #2907 is re-implemented on #2899 (head `07a7f65e3`); #2910 and #2912
+still sit on an earlier state of #2899, without `DimensionRef`, and their rows are
+planned design:
 
 | PR | Branch | What |
 | --- | --- | --- |
 | A: GridTools/gt4py#2899 | `connectivities-as-types-2-dimension-classes` | `feat[next]`: a concrete dimension is a class identified by its qualified name (ADR 0030); `DimensionRef` values below the frontend, also in `AxisLiteral`, so nothing is imported from a tag; `codegen_name`; `CartesianAxisIndex` / `AnyCartesianAxisIndex` (both exported from `gtx`) and `Staggered[D: CartesianAxisIndex]`, with `__add__`/`__sub__` restricted to an axis statically and at runtime; `Dimension.at`; dimension classes equal by ref and pickled as refs (`synthesize_dimension`); `NamedIndex` and the dimension half of the mypy plugin removed; mypy typing case `cartesian_axis_levels`; `iterator.builtins.ConstList` (still of kind `LOCAL`) replaces the `_CONST_DIM` aliases; offset tag = local dimension tag = provider key in the tree |
-| B: GridTools/gt4py#2907 | `connectivities-as-types-3-neighbor-connectivity` | `feat[next]`: `NeighborConnectivity[Domain, Codomain]`, `LocalDimensionIndex` (and `DimensionKind.LOCAL` removed: a local's `kind` is `None`, localness comes from `common.is_local_dimension`, and `order_dimensions` ranks horizontal/local/vertical explicitly), `check_neighbor_table`, `local_dimension_of`, declaration fingerprinting; usable in the DSL; shared local dimensions, in the declarations and in the backends (`connectivity_key_over`, DaCe `local_dimension_size`); `NeighborTableType` and `ts.ShiftType`; pyright in the typing nox session, with `reportUnnecessaryTypeIgnoreComment: error` so a rejection that stops firing fails the run; ADR 0031 (planned number) |
+| B: GridTools/gt4py#2907 | `connectivities-as-types-3-neighbor-connectivity` | `feat[next]`, additive (`FieldOffset` and string-keyed providers keep working): `NeighborConnectivity[Domain, Codomain]` with the counts on the declaration and its `ConnectivityRef`, by which declarations compare, hash and are fingerprinted; `LocalDimensionIndex`, a shorthand for kind `LOCAL` (which stays); owner and sharers by nesting, `offset_tag`; `check_neighbor_table`, `local_dimension_of`; programs check their tables against the declarations they reference, also through a module (`mesh.V2E`), and tables over one local dimension must agree in structure on every backend; `connectivity_key_over`, DaCe `local_dimension_size`; `NeighborTableType`, `TableTypes` and `ts.ShiftType`; pyright in the typing nox session; ADR 0031 |
 | C: GridTools/gt4py#2910 | `connectivities-as-types-6-class-keyed-providers` | `feat[next]!`: the tree and docs declare connectivities as classes; class-keyed offset providers with `check_offset_provider` at every entry point; `FieldOffset` removed; `as_offset(dim, field)` restricted to an `AnyCartesianAxisIndex`; `table_types` replaces `offset_provider_type`; migration script |
 | D: GridTools/gt4py#2912 | `connectivities-as-types-8-typed-positions` | `refactor[next]`: `MultiDimensionIndex` and typed embedded positions |
 
