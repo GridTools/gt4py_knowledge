@@ -176,7 +176,7 @@ the note's open question 9 now records. Three prerequisites are missing:
 - `check_neighbor_table` is handed only a declaration and a table or type, so the
   target range would have to be supplied at binding time, from the field or the
   mesh;
-- its **type-only path** (`table_types`, for ahead-of-time compilation) has no
+- its **type-only path** (table types given to `compile` in place of the tables) has no
   entries to inspect at all, so any entry-level check is unavailable there.
 
 The cheap, available step is therefore to *record* the origin — a `start_index`

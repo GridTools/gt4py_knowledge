@@ -211,8 +211,8 @@ and slimmed so that each owns only what the others cannot know:
 `NeighborTableType` holds exactly the facts a declaration may leave open: element
 `dtype`, the skip-value sentinel and `max_neighbors`; `domain` and `codomain` are
 derived from the declaration. It is built where a table is bound
-(`check_neighbor_table`, `offset_provider_to_type`) or given directly for
-ahead-of-time compilation (`table_types`), never authored next to the declaration.
+(`check_neighbor_table`, `offset_provider_to_type`) or given to `compile` in
+place of a table, never authored next to the declaration.
 A table alone cannot name its declaration — a sharer's table has the owner's domain
 dims and a different codomain — so it is bound where both are known: by
 `check_neighbor_table`, or by `offset_provider_to_type(provider, declarations)`,
@@ -444,8 +444,8 @@ stated as rules:
    `[3, 4].count(I) == 2`. The hazard is inherited from `main` and out of scope here;
    a raising `Domain.__bool__` would be a separate change, after a check of the
    `if domain:` call sites, where truthiness today means "has a dimension".
-   Class-keyed providers hold only classes and tag strings, and a `str` compares
-   unequal to a class, so they are not affected.
+   Offset providers hold declarations (tag strings only at the IR-level hooks),
+   and a `str` compares unequal to a class, so they are not affected.
 9. **Declarations compare by `ConnectivityRef`**, as dimensions do by theirs
    (rule 8); `hash` and the fingerprint follow. A declaration re-run unchanged (a
    notebook cell) is the same connectivity; one re-run with other dimensions or
@@ -614,9 +614,8 @@ tables assign different neighbors to the same domain element. The model:
 - **One table per declaration per binding context.** A binding context is
   one program or field-operator call, one `compile`, or one embedded
   context. Within it, the provider `{V2E: table}` binds exactly one table to
-  `V2E` — the dict makes this structural, and `check_offset_provider`
-  verifies it (a tag bound twice, through a class key and a string key, is an
-  error). Across contexts the same declaration may be bound to different
+  `V2E` — the dict makes this structural, and `as_tag_keyed_offset_provider`
+  rejects two keys with one offset tag. Across contexts the same declaration may be bound to different
   tables: tests bind several meshes per process, ICON runs the same
   declarations on the torus and the icosahedron, and this is what lets one
   compiled program serve many meshes. The one relaxation is at the
@@ -624,24 +623,26 @@ tables assign different neighbors to the same domain element. The model:
   several tables over one local axis in one context, subject to the
   consistency checks below.
 - **Normalized at the entry points.** `as_tag_keyed_offset_provider`
-  rewrites the provider to the form the IR uses, keyed by `offset_tag`. It is
-  called *strictly* by `Program.__call__`, `FieldOperator.__call__`,
+  rewrites the provider to the form the IR uses, keyed by `offset_tag`. The
+  user entry points — `Program.__call__`, `FieldOperator.__call__`,
   `FieldOperatorFromFoast.__call__`, `compile` and
-  `CompilationOptions.connectivities`, and *non-strictly* by
-  `embedded.context.update`, the iterator `fendef` and DaCe
-  `get_sdfg_conn_args`.
-  Strict means that a key which is neither a declaration nor a dotted tag
-  string — e.g. `"V2E"`, the removed `FieldOffset` spelling — raises
-  `TypeError`; the iterator-level hooks accept any string, since hand-written
-  IR names offsets freely. A dotted string is accepted as an
-  already-normalized tag everywhere, and class and string keys can be mixed.
+  `CompilationOptions.connectivities` — are *strict*: they take declaration
+  keys only and reject every string key and every dimension key (`V2E.Local`)
+  with a `TypeError` pointing to `{V2E: table}`. A name such as `"V2E"` is the
+  spelling of the removed `FieldOffset`, and a tag is never resolved to its
+  declaration (nothing is imported from a tag), so its table could not be
+  checked. The IR-level hooks — `embedded.context.update`, the iterator
+  `fendef` and DaCe `get_sdfg_conn_args` — are not strict: hand-written IR
+  names its offsets itself, so they take a string key as a tag and do not
+  check its table; declaration keys they normalize and check like the frontend.
   Lowering, the backends and the compiled-program cache keep seeing
   tag-keyed providers — like hand-written IR — so the backends' accesses *by
   connectivity tag* are unchanged; those keyed by a *local dimension*
   (reductions, sparse and list arguments) find the table through
   `connectivity_key_over`.
 - **Checked where declarations meet.** A declaration does not know the others,
-  so they are checked when the frontend lowers a program (`past_to_gtir`): it
+  so they are checked where tables are bound to them, at the entry points
+  (next bullet), and when the frontend lowers a program (`past_to_gtir`): it
   calls `offset_provider_to_type(provider, declarations)` with the declarations
   the program references — the `NeighborConnectivity` classes among its closure
   variables, collected through the field operators it calls, and those reached
@@ -651,32 +652,31 @@ tables assign different neighbors to the same domain element. The model:
   local dimension to have one domain and equal declared counts. For every local
   dimension, with or without declarations, `check_shared_local_dimensions` requires
   the tables over it to have the same domain, width and, all or none, skip values;
-  `connectivity_key_over` runs it for the one dimension it looks up, which is how
-  embedded execution notices. Where the skip values are is not checked (ADR 0031).
-  Embedded execution checks tables against declarations only once providers are
-  keyed by the declaration (PR C).
-- **Validated at the boundary.** `check_offset_provider` runs at *every* entry
-  point, including the iterator `fendef`, `FieldOperatorFromFoast` and the DaCe
-  orchestration's `CompilationOptions.connectivities`. Its result is remembered
-  per set of bound tables (hashed by their `id`, as the compiled-program cache
-  keys its variants), so a repeated call with the same tables costs one hash;
-  like that cache, the memo can in principle skip a check when a freed table is
-  replaced at the same address. Reading the tables — comparing skip positions,
-  below — happens only where a program is compiled, not on the call path. It
-  calls `check_neighbor_table` per declaration, which checks the domain
-  `(Domain, Local)` and the codomain by ref, an integral dtype, `max_neighbors` equal to
-  the table's width and `min_neighbors` not above it if declared, and — only
-  when `min_neighbors` is declared — that the table has a skip value iff
-  `min_neighbors <` its width. Skip values are judged on the table's *type*:
-  the number of valid neighbors per row is never counted. `check_offset_provider`
-  additionally requires all tables over one local dimension to agree on width
-  and skip-value presence and — where a program is compiled — on the skip
-  positions of the concrete tables, compared on the device the tables live on.
-  A key that names a declaration by its own tag rather than by its
-  `offset_tag` (`{V2E.tag: table}`, which is the IR name of a declaration only when
-  it shares another's local dimension) is rejected with a pointer to `{V2E: table}`. A string key that is
-  not a qualified name at all is remembered as such, so it costs one import
-  attempt in total rather than one per call.
+  `connectivity_key_over` runs it for the one dimension it looks up. Where the
+  skip values are is compared only where a program is compiled (next bullet).
+- **Validated at the boundary.** Where a provider has declaration keys, every
+  entry point, embedded execution included, checks each table against its
+  declaration with `check_neighbor_table` — the domain `(Domain, Local)` and the
+  codomain by ref, an integral dtype, `max_neighbors` equal to the table's width
+  and `min_neighbors` not above it if declared, and — only when `min_neighbors`
+  is declared — that the table has a skip value iff `min_neighbors <` its width
+  — and the tables over one local dimension against each other with
+  `check_shared_local_dimensions`. Skip values are judged on the table's *type*:
+  the number of valid neighbors per row is never counted. These checks read only
+  metadata (domain, dtype, skip value, shape), so they are valid on `jax.jit` and
+  `torch.compile` tracers. The result is remembered per set of bound tables,
+  keyed by each declaration's ref and the `id` of its table; a failure is not
+  remembered. The memo holds the tables weakly, so a table freed and replaced by
+  another at the same address is checked anew, and it is thread-safe. A repeated
+  call still normalizes the keys and builds the memo key, which ADR 0031 puts at
+  about half a microsecond per entry (some 15 µs for 30 connectivities, against
+  about 4 µs to hash the compiled-program cache key). Reading the tables' data —
+  whether tables sharing a local dimension have their skip values at the same
+  positions, `check_shared_skip_positions` — happens only where a program is
+  compiled, once per compiled variant and on the device the tables live on, never
+  on the call path nor on traced tables. Table types given to `compile` in place
+  of the tables are keyed and checked the same way; compiling a variant from
+  types alone is not supported yet.
 - The class never holds data; the table crosses process boundaries as it did.
 
 ### The local dimension
@@ -694,8 +694,8 @@ tables assign different neighbors to the same domain element. The model:
   generated in `__init_subclass__` and
   annotated `ClassVar[type[LocalDimensionIndex]]` on the base is rejected by
   both as *not valid as a type* — the very error class ADR 0030 exists to
-  remove. Two lines per connectivity buy a real type; ICON4Py has 16
-  declarations. Its tag is `<declaration tag>.Local`, unique by construction.
+  remove. Two lines per connectivity buy a real type; ICON4Py has 14
+  neighbor declarations. Its tag is `<declaration tag>.Local`, unique by construction.
 - `Local` is **not** passed through the base subscription
   (`NeighborConnectivity[V, "V2E.Local", E]`): mypy accepts that string
   forward reference, pyright reports `Class definition for "V2E" depends on
@@ -777,12 +777,12 @@ tables assign different neighbors to the same domain element. The model:
 | gtfn | `dim.value` lookups; `TagDefinition` per tag and per `neighbor_dim` | still a `TagDefinition` per offset tag (and per differing `neighbor_dim`, i.e. for sharers), named by `codegen_name(tag)`; sparse-argument lookups through `connectivity_key_over` |
 | DaCe | ~10 `offset_type.value` lookups; `Dimension(offset, LOCAL)` synthesized | `codegen_name` for array/symbol names; `connectivity_key_over`; a local dimension sized from its own table (`local_dimension_size`); no synthesis |
 | roundtrip backend | emits `gtx.Dimension("<name>")` / `offset("<tag>")` as source text | declares each axis itself, `<mangled> = common.synthesize_dimension(DimensionRef(...))`, equal to the class of the call's fields, and emits `<mangled> = offset("<tag>")` for offsets |
-| Provider | `Mapping[str, NeighborTable]`; `offset_provider_type: Mapping[str, NeighborConnectivityType]` | public: `{V2E: table}`, and `table_types={V2E: NeighborTableType(...)}` (`TableTypesLike`, normalized to `TableTypes = Mapping[Tag, NeighborTableType]`) for ahead-of-time compilation (a dotted tag string is also accepted; the type stays `Mapping[Any, …]`); internal: keyed by `offset_tag`, normalized at the entry points; no deprecation window (a migration script for ICON4Py instead) |
+| Provider | `Mapping[str, NeighborTable]`; `offset_provider_type: Mapping[str, NeighborConnectivityType]` | public: `{V2E: table}`, or table types in place of the tables, `compile(offset_provider={V2E: NeighborTableType(...)})` (`TableTypesLike`, normalized to `TableTypes = Mapping[Tag, NeighborTableType]`), keyed by declarations only (the type stays `Mapping[Any, …]`); internal: keyed by `offset_tag`, normalized at the entry points; no deprecation window (a migration script for ICON4Py instead) |
 
 ### What it deletes
 
-`FieldOffset` (both forms) and its export; bare-name provider keys (rejected
-at the strict entry points); the `_Staggered` prefix and its string sniffing
+`FieldOffset` (both forms) and its export; string provider keys at the user
+entry points (names and tags alike); the `_Staggered` prefix and its string sniffing
 (replaced by the `Staggered[D]` class and a small `<owner>[<base>]` tag
 grammar); `_CONST_DIM` as a magic name; the separate `value` and `kind` fields of `AxisLiteral`;
 `SparseTag`; `NamedIndex` and the dimension half of the mypy plugin; and the
@@ -797,7 +797,7 @@ re-fielded `ts.OffsetType`): the frontend shift type and the runtime
 connectivity objects (see
 [What stays, and why](#what-stays-and-why)); `iterator.runtime.offset("...")`
 (the iterator-level API names offsets by string, like the IR); and
-string-keyed providers *below* the entry points; `DimensionKind.LOCAL`, which
+string-keyed providers *below* the entry points and at the IR-level hooks; `DimensionKind.LOCAL`, which
 marks a local dimension (ADR 0031).
 
 The Cartesian `FieldOffset` goes together with the unstructured one:
@@ -904,7 +904,7 @@ with the reasoning, so that a later reader does not reopen them.
    rebase in the loader. Validating against a codomain *range* is a separate and
    larger change: a codomain is a dimension class and carries no range,
    `check_neighbor_table` receives only a declaration and a table or type, and its
-   type-only path (`table_types`) has no entries to inspect. That would need a target
+   type-only path (table types in place of tables) has no entries to inspect. That would need a target
    range supplied at binding time and a value-carrying table ([[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]] §4b).
 
 ## Implementation
@@ -918,15 +918,15 @@ green in CI on its own and based on the previous one, on top of two preparation 
 GridTools/gt4py#3087 (`connectivities-as-types-1-preparation`: open named slices,
 the `cartesian_shift` helper and other preparations) and GridTools/gt4py#3088
 (`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`),
-both below #2899. #2907 is re-implemented on #2899 (head `07a7f65e3`); #2910 and #2912
-still sit on an earlier state of #2899, without `DimensionRef`, and their rows are
-planned design:
+both below #2899. #2907 and #2910 are re-implemented on #2899 (heads `07a7f65e3` and `e88719363`);
+#2912 still sits on an earlier state of #2899, without `DimensionRef`, and its row
+is planned design:
 
 | PR | Branch | What |
 | --- | --- | --- |
 | A: GridTools/gt4py#2899 | `connectivities-as-types-2-dimension-classes` | `feat[next]`: a concrete dimension is a class identified by its qualified name (ADR 0030); `DimensionRef` values below the frontend, also in `AxisLiteral`, so nothing is imported from a tag; `codegen_name`; `CartesianAxisIndex` / `AnyCartesianAxisIndex` (both exported from `gtx`) and `Staggered[D: CartesianAxisIndex]`, with `__add__`/`__sub__` restricted to an axis statically and at runtime; `Dimension.at`; dimension classes equal by ref and pickled as refs (`synthesize_dimension`); `NamedIndex` and the dimension half of the mypy plugin removed; mypy typing case `cartesian_axis_levels`; `iterator.builtins.ConstList` (still of kind `LOCAL`) replaces the `_CONST_DIM` aliases; offset tag = local dimension tag = provider key in the tree |
 | B: GridTools/gt4py#2907 | `connectivities-as-types-3-neighbor-connectivity` | `feat[next]`, additive (`FieldOffset` and string-keyed providers keep working): `NeighborConnectivity[Domain, Codomain]` with the counts on the declaration and its `ConnectivityRef`, by which declarations compare, hash and are fingerprinted; `LocalDimensionIndex`, a shorthand for kind `LOCAL` (which stays); owner and sharers by nesting, `offset_tag`; `check_neighbor_table`, `local_dimension_of`; programs check their tables against the declarations they reference, also through a module (`mesh.V2E`), and tables over one local dimension must agree in structure on every backend; `connectivity_key_over`, DaCe `local_dimension_size`; `NeighborTableType`, `TableTypes` and `ts.ShiftType`; pyright in the typing nox session; ADR 0031 |
-| C: GridTools/gt4py#2910 | `connectivities-as-types-6-class-keyed-providers` | `feat[next]!`: the tree and docs declare connectivities as classes; class-keyed offset providers with `check_offset_provider` at every entry point; `FieldOffset` removed; `as_offset(dim, field)` restricted to an `AnyCartesianAxisIndex`; `table_types` replaces `offset_provider_type`; migration script |
+| C: GridTools/gt4py#2910 | `connectivities-as-types-6-class-keyed-providers` | `feat[next]!`: the tree and docs declare connectivities as classes; offset providers keyed by declarations, strict at the user entry points (every string and dimension key rejected), tag-keyed at the IR-level hooks; tables checked against their declarations at every entry point, embedded included, from metadata only, with a thread-safe memo; skip positions over a shared local dimension compared where a program is compiled (`check_shared_skip_positions`); `FieldOffset` removed; `as_offset(dim, field)` restricted to a Cartesian axis; `table_types` replaces `offset_provider_type`; migration script |
 | D: GridTools/gt4py#2912 | `connectivities-as-types-8-typed-positions` | `refactor[next]`: `MultiDimensionIndex` and typed embedded positions |
 
 `NeighborTableType`,
@@ -934,19 +934,27 @@ planned design:
 ADR 0031 are in A and B respectively.
 
 **ICON4Py migration.** `scripts/python/migrate_connectivities.py` (PR C)
-rewrites `Dimension(...)` and `FieldOffset(...)` declarations (connectivities
-adopt their existing local dimensions, so `C2EDim` etc. keep working and
-`C2CE` becomes a sharer), removes Cartesian offsets and rewrites their uses
-(`Koff[1]` → `KDim + 1`, `as_offset(KDim, ...)`, imports), and reports what
-it cannot decide from the source. At ICON4Py `89b4967` (2026-09-21) the script
-rewrites 4 files (`dimension.py` and 3 stencil modules) and classifies every
-dimension with no undecided cases and no conflicts: `KDim` as a
-`CartesianAxisIndex`, `EdgeDim`/`CellDim`/`VertexDim` as `DimensionIndex`, and all
-15 `*Dim` locals including `LsqUnkDim` as `LocalDimensionIndex`. It reports 46
-connectivity provider keys, 2 removable Cartesian provider entries, 5
-`isinstance(..., Dimension)` sites in 2 modules, and 6 `DimensionKind.LOCAL` uses
-in 5 modules to be replaced by `common.is_local_dimension`. Declaring counts is
-left to ICON4Py.
+rewrites `Dimension(...)` and `FieldOffset(...)` declarations, removes Cartesian
+offsets and rewrites their uses (`Koff[1]` → `KDim + 1`, `as_offset(KDim, ...)`,
+imports), and renames `offset_provider_type` and the other renamed names. A
+neighbor offset becomes a declaration that adopts its existing local dimension
+(`Local: TypeAlias = E2CDim`), so `E2CDim` etc. keep working and offsets sharing
+a local dimension stay sharers; an adopting declaration is named, in the IR and
+in the provider, by its own tag. What it cannot decide from the source it
+reports: string, `.value` and `.tag` provider keys, which must become
+`{E2C: table}`, and a local dimension shared by offsets over different domains.
+`DimensionKind.LOCAL` stays, so its uses are left alone. Run without `--write`
+over the whole ICON4Py tree at `89b4967` (2026-09-21), the script rewrites 10
+files (`dimension.py`, 3 stencil modules, 5 modules reading `.unit_range` and a
+test declaring a dimension) and classifies `KDim` as a `CartesianAxisIndex`,
+`EdgeDim`/`CellDim`/`VertexDim` as `DimensionIndex`, and all 15 `*Dim` locals
+including `LsqUnkDim` as `LocalDimensionIndex`, with no conflicts; the one
+dimension without evidence is a test's `SomeDim`. The 14 neighbor offsets become
+declarations, none of them a sharer. It reports 52 connectivity provider keys in
+13 files, 2 removable Cartesian provider entries, 5 `isinstance(..., Dimension)`
+sites in 2 modules and 3 `Dimension(...)` calls that are not module-level
+statements; no `.tag` keys and no local dimension shared across domains.
+Declaring counts is left to ICON4Py.
 
 ## Appendices
 

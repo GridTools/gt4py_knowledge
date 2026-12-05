@@ -273,8 +273,8 @@ constructors, and assertions at the boundary.
 ## Part 2 — What gt4py can keep of it
 
 gt4py takes §8's middle road: connectivity and dimension classes are the
-brands, `check_offset_provider` is the validated constructor, and nothing is
-proved.
+brands, the checks at the entry points (`as_tag_keyed_offset_provider`) are
+the validated constructor, and nothing is proved.
 
 ### The dictionary
 
@@ -288,8 +288,8 @@ proved.
 | `(v : Vert<g>) -> Fin<degree(g, v)> -> double` — slot-addressed field | `Field[Dims[V, V2EDim], float]` | `Field[Dims[V, V2E.Local], float]` |
 | `Incidence<g>` — a Σ-typed position | an untyped `{"Vertex": 3, "V2E": 2}` dict | `MultiDimensionIndex(V(3), V2E.Local(2))`; checked at run time that `V2E.Local` indexes the neighbors of a `V` (the dependency of the second component on the first, but not on the value `3`) |
 | the graph value `g` in the signature | a string-keyed `offset_provider` | a bound connectivity: `{V2E: table}` binds the class to one table per binding context |
-| `GraphPackage` — graph plus checked operations | — | the provider after `check_offset_provider` (and, in [[personal/havogt/mesh-and-first-class-halos/mesh-and-first-class-halos\|the mesh proposal]], a Mesh object) |
-| validate at the boundary, reuse evidence | no check; errors surface as `KeyError` or wrong results | `check_offset_provider` at every entry point, remembered per set of bound tables, then trusted by lowering and backends |
+| `GraphPackage` — graph plus checked operations | — | the provider after the entry-point checks (and, in [[personal/havogt/mesh-and-first-class-halos/mesh-and-first-class-halos\|the mesh proposal]], a Mesh object) |
+| validate at the boundary, reuse evidence | no check; errors surface as `KeyError` or wrong results | checked at every entry point, embedded included, remembered per set of bound tables, then trusted by lowering and backends |
 
 ### What is kept statically
 
@@ -370,24 +370,24 @@ The type checker cannot see this; the bind-time check
 (`check_shared_local_dimensions`, run by `offset_provider_to_type` and
 `connectivity_key_over`) requires tables over one shared local dimension to have
 the same domain, width and skip-value presence, and reductions over the shared axis
-take that structure from any bound table over it. Note what this does *not* check:
-where the skip values are, and that the two tables list each cell's neighbors in
-the same *order* — §6's bijection — which are again properties of the mesh
-generator (ADR 0031 leaves them to the user).
+take that structure from any bound table over it. Where the skip values are is
+compared only where a program is compiled (`check_shared_skip_positions`). Not
+checked at all: that the two tables list each cell's neighbors in the same
+*order* — §6's bijection — which is again a property of the mesh generator (ADR
+0031 leaves it to the user).
 
 ### Evidence lifetime
 
 §8's caveat — evidence is valid only for the graph it describes — applies to
-the check's placement. `check_offset_provider` runs at every entry point, and
-its result is remembered per set of bound tables, keyed by their *identity*:
-binding a different table re-runs the check, re-binding the same object reuses
-the evidence for the cost of one hash. The data-dependent part (comparing skip
-positions of tables over a shared local dimension) runs only where a program
-is compiled, not on the call path. Two gaps remain, both the kind §8 names for
-mutable data: a table modified in place after the check keeps its old
-evidence, and — as with the compiled-program cache, which is keyed the same
-way — a freed table replaced by a new one at the same address could in
-principle reuse the old evidence.
+the check's placement. The tables are checked at every entry point, and the
+result is remembered per set of bound tables, keyed by their *identity* and
+holding them weakly: binding a different table re-runs the check, re-binding the
+same object reuses the evidence for one pass over the provider, and a freed table
+replaced by another at the same address is checked anew. The data-dependent part
+(comparing skip positions of tables over a shared local dimension) runs only
+where a program is compiled, not on the call path. One gap remains, the kind §8
+names for mutable data: a table modified in place after the check keeps its old
+evidence.
 
 ## Further reading
 
