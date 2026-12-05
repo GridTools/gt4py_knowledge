@@ -924,8 +924,8 @@ green in CI on its own and based on the previous one, on top of two preparation 
 GridTools/gt4py#3087 (`connectivities-as-types-1-preparation`: open named slices,
 the `cartesian_shift` helper and other preparations) and GridTools/gt4py#3088
 (`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`),
-both below #2899. All four are re-implemented on #2899 `0daf07ea2` (heads: #2907 `07a7f65e3`,
-#2910 `e88719363`, #2912 `4a403b6d6`):
+both below #2899. All four are re-implemented on #2899 `0daf07ea2` (heads: #2907 `ec8b15431`,
+#2910 `02c1b813c`, #2912 `c91821c28`):
 
 | PR | Branch | What |
 | --- | --- | --- |
