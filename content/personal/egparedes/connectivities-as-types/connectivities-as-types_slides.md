@@ -169,7 +169,7 @@ Of ten cross-object identity constraints: **six dissolve**, three collapse into 
 | A #2899 | dimensions as classes, `DimensionRef`, `Staggered[D]`, ADR 0030 |
 | B #2907 | `NeighborConnectivity`, `ConnectivityRef`, `LocalDimensionIndex` (kind `LOCAL` stays), shared local dimensions, ADR 0031 |
 | C #2910 | providers keyed by declarations, checked at every entry point; `FieldOffset` removed; migration script |
-| D #2912 | `MultiDimensionIndex`, typed embedded positions |
+| D #2912 | `MultiDimensionIndex` (shape checked, not the owner), embedded positions keyed by `DimensionRef` |
 
 ICON4Py: the script rewrites 10 files and reports 52 string provider keys to rekey.
 
