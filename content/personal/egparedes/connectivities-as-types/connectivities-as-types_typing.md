@@ -41,34 +41,28 @@ suppresses for its overload pairs.
   The cost is that `conn.Local` is not an attribute the checkers know for a
   *generic* `conn`: library code reads it through
   `common.local_dimension_of(conn)`, and code that must name a local dimension
-  generically uses a `TypeVar` bound to `LocalDimensionIndex`. This is checked
+  generically uses a `TypeVar` bound to `DimensionIndex`. This is checked
   for both checkers in CI: the mypy cases in `typing_tests/test_next.yaml`, and
   a pyright run over `typing_tests/pyright_probes.py` in the same nox session
   (pyright is what catches the annotation regression; mypy accepts it).
 - A declaration can instead **adopt** a module-level local dimension, written
-  `Local: typing.TypeAlias = V2EDim`; the local keeps its own tag, which is then
-  the connectivity's `offset_tag`. This is also how the migration script
-  rewrites existing `FieldOffset`s without renaming anything. Adopting is *not*
-  side-effect free: the adopter becomes the local's `owner` and writes its
-  counts onto the module-level class, and ownership is first-come — the first
-  connectivity declared over a local dimension owns it, later ones share it and
-  are recorded in its `sharers`. A
-  declaration *redefined* under the same tag (a re-run notebook cell) takes
-  ownership over again rather than becoming a sharer, and the counts it repeats
-  are then checked against the local dimension's own `size=`, not against what
-  the stale owner wrote. `ConstList` cannot be adopted: it belongs to no
-  connectivity.
+  `Local: typing.TypeAlias = V2EDim`. Only a nested `Local` is owned, so an
+  adopter is named by its own tag, its `offset_tag`, and its table is bound under
+  that key. Adopting writes nothing onto the local dimension, which records no
+  owner, sharers or counts (ADR 0031).
 - A connectivity can **share** another one's local dimension
   (`class C2CE(NeighborConnectivity[C, CE]): Local: typing.TypeAlias =
   C2E.Local`). ICON4Py's flattened sparse offsets (`C2CE`, `E2ECV`, `E2EC`,
   `C2CEC`) need exactly this, because their results must combine with
   `C2E`-shaped sparse fields. The
-  owner stays the first declaration over the local (here `C2E`); the sharer
-  must have the same domain (its codomain is free), any counts it repeats must
-  equal the owner's, and reductions over the shared axis take the neighbor
-  structure from any bound table over it (`connectivity_key_over`: the owner's
-  key if bound, else the smallest bound key over that local, which raises
-  `KeyError` if there is none).
+  owner is the declaration the `Local` is nested in (here `C2E`); the sharer
+  must have the same domain and neighbor structure (its codomain is free), and
+  counts declared by both must be equal. A declaration does not know the others,
+  so this is checked where declarations meet, when a program is lowered
+  (`offset_provider_to_type`). Reductions over the shared axis take the neighbor
+  structure from any bound table over it (`connectivity_key_over`: the one keyed
+  by the local dimension's tag if bound, else the smallest bound key whose local
+  dimension equals it as a ref, which raises `KeyError` if there is none).
 - **Write an adopted or shared `Local` as a `TypeAlias`.** `Local: TypeAlias =
   C2E.Local` is what keeps mypy treating `C2CE.Local` as a type; with a plain
   assignment it is "not valid as a type" there (pyright accepts either, but
@@ -87,7 +81,7 @@ connectivity). They **cannot be reconciled for a type checker**: making
 and pyright treating `Field[V, V2E.Local]` and `Field[V, Local[V2E]]` as
 incompatible in both directions. One spelling has to win, and this proposal
 picks `V2E.Local`: the nested form is what makes the tag unique with no
-registry, and the counts belong to the owner. The cost is honest and falls
+registry, and the counts belong to the declaration. The cost is honest and falls
 on the chain proposals: their mypy-verified encodings
 (`static_hops.py`: `Local[NeighborTable[O, C]]`, `Local[ConnT]`) are built
 on subscripting `Local`, and a `TypeVar` cannot be subscripted for a nested

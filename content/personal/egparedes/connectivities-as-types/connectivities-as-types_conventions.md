@@ -80,7 +80,7 @@ enumerates as 2ⁿ location names, and it does not stop at three axes.
 | Convention feature | This design | Verdict |
 | --- | --- | --- |
 | Connectivities named by entity pair (`face_node_connectivity`) | `NeighborConnectivity[Domain, Codomain]` — `face_node_connectivity` ≡ `NeighborConnectivity[Face, Node]` | isomorphic. The `Domain`/`Codomain` naming matches UGRID's reading direction, where `source`/`target` did not |
-| `_FillValue` required wherever an entry may be absent — ragged valence, but also a missing boundary neighbour in `edge_face_connectivity` / `face_face_connectivity`; `nMaxMesh2_face_nodes` | `skip_value` and `max_neighbors` on `NeighborTableType`, and the optional `min_neighbors` on the declaration's `Local` | strictly more informative. ICON's icosahedron carries 12 pentagons among hexagons, so `V2E` is `min_neighbors=5, max_neighbors=6`; UGRID can only record max 6 plus fill. That is the sketch's example verbatim |
+| `_FillValue` required wherever an entry may be absent — ragged valence, but also a missing boundary neighbour in `edge_face_connectivity` / `face_face_connectivity`; `nMaxMesh2_face_nodes` | `skip_value` and `max_neighbors` on `NeighborTableType`, and the optional `min_neighbors` on the declaration | strictly more informative. ICON's icosahedron carries 12 pentagons among hexagons, so `V2E` is `min_neighbors=5, max_neighbors=6`; UGRID can only record max 6 plus fill. That is the sketch's example verbatim |
 | `vertical_dimensions` uses **the same** padding syntax as `face_dimensions` | — | the vertical is just another axis pair. SGRID needs no "vertical kind", which supports the conclusion that `DimensionKind.VERTICAL` is a layout and scan artefact, not geometry (main note, open question 6) |
 | `face_dimensions` specifies a padding **per axis** | a per-axis alignment, never grid-wide | supports the shape of the alignment follow-up (open question 5): a class keyword on the axis |
 | 3D topology forbidden for layered grids; use 2D + `vertical_dimensions` | horizontal topology plus a separate vertical axis | validates the existing split |
@@ -176,7 +176,7 @@ the note's open question 9 now records. Three prerequisites are missing:
 - `check_neighbor_table` is handed only a declaration and a table or type, so the
   target range would have to be supplied at binding time, from the field or the
   mesh;
-- its **type-only path** (`table_types`, for ahead-of-time compilation) has no
+- its **type-only path** (table types given to `compile` in place of the tables) has no
   entries to inspect at all, so any entry-level check is unavailable there.
 
 The cheap, available step is therefore to *record* the origin — a `start_index`

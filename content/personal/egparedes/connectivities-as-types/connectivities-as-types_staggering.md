@@ -18,9 +18,10 @@ status: draft
 
 A **Cartesian axis** is an index space with integer index arithmetic and
 exactly one staggered partner — the dimensions `CartesianConnectivity` acts on.
-Read one axis of a Cartesian grid as a
-1-dimensional CW complex — a path when the axis is bounded, a cycle when it is
-periodic. Such a complex has exactly two cell classes, of degree 0 and 1, and a
+The axis itself is the two-way infinite integer line (ADR 0030); read it as a
+1-dimensional CW complex. A `Domain` selects a bounded range of it, which is a
+path complex; a periodic grid is that range plus a wrap-around rule owned by the
+grid, not a property of the dimension. Such a complex has exactly two cell classes, of degree 0 and 1, and a
 declared axis together with its `Staggered[·]` name those two classes.
 `Staggered` is the **involution that swaps them**. The types do not say which
 class has degree 0, and they need not: the ADR 0026 position convention
@@ -99,7 +100,7 @@ a reference implementation and on boundary index ranges.
 ## 3. Extents
 
 **Extents are declared, never derived.** A path complex has `n` 0-cells and
-`n - 1` 1-cells; a cycle has `n` and `n`. So the two members of a pair do not in
+`n - 1` 1-cells; with a periodic wrap-around the grid may use `n` and `n`. So the two members of a pair do not in
 general have the same range, and for a bounded, halo-free complex *which one is
 wider is the degree assignment* (periodicity or halo padding destroys that
 correspondence — see §7):
@@ -110,8 +111,9 @@ the interfaces run `[0, n+1)`. Both are expressible without any new type-level
 concept because a `Domain` holds absolute `UnitRange(start, stop)`s rather than
 sizes — see
 [[personal/havogt/field-data-protocol/field-data-protocol|the field data protocol]]
-for why absolute addressing is the right domain model — and the periodic case
-needs nothing extra, the two ranges simply coincide in size. The invariant a grid
+for why absolute addressing is the right domain model — and a periodic grid
+needs nothing extra from the dimension: the two ranges coincide in size and the
+wrap-around belongs to the grid's boundary or halo handling. The invariant a grid
 builder owes is that the two ranges *interleave*; their sizes then differ by at
 most one when the complex is closed, and halo extension relaxes even that (two of
 SGRID's four bounded cases, `low` and `high`, have equal sizes). An absolute range
@@ -205,8 +207,8 @@ becomes expressible and needs a new `check_dims` rule; and it makes
 answers, so `I + 0.5` could not compute its own codomain and neither
 `as_non_staggered` nor the typed `dual()` would be well defined. It also spells a
 per-*pair* fact at every use site, so two modules can disagree about one grid, and
-it duplicates the whole bracketed-tag apparatus (a second interned family, tag
-grammar, `copyreg` hook and codegen escape). Parameterizing the alignment, if it
+it duplicates the whole bracketed-tag apparatus (a second derived family, tag
+grammar and codegen escape). Parameterizing the alignment, if it
 is done at all, is one class keyword on the declared axis — see
 [[personal/egparedes/connectivities-as-types/connectivities-as-types#open-questions--follow-ups|Open questions]].
 
@@ -240,11 +242,11 @@ Numbered as in the main note's *Open questions*.
    readable without the declaration, the frontend and embedded shift test matrix
    doubles, and the keyword would have to be folded into the dimension fingerprint.
    That last cost is now a known quantity rather than an open hole: Identity rule 4
-   fingerprints a dimension's `kind` alongside its by-reference name, so an
-   alignment keyword would follow the same pattern. Not in this stack.
+   fingerprints a dimension by its `DimensionRef`, so an
+   alignment would be one more field of the ref. Not in this stack.
 
-6. **`kind`'s remaining two jobs.** Once `LOCAL` leaves the enum, `kind` is a
-   layout sort key and a name for the scan axis. Layout is a property of the field,
+6. **`kind`'s other two jobs.** Besides marking a local dimension (`LOCAL` stays,
+   ADR 0031), `kind` is a layout sort key and a name for the scan axis. Layout is a property of the field,
    not of the dimension, and that coupling is why dimension *names* currently
    determine memory layout (F4); what `order_dimensions` actually wants is an
    *order* — innermost to outermost, `I, J, K` for a box, `(CellDim, KDim)` for
@@ -268,10 +270,10 @@ Numbered as in the main note's *Open questions*.
    exterior-calculus surface exists (Proposal 1 of
    [[personal/egparedes/discretization-independent-fd-syntax|the surface-syntax note]]).
    Absolute ranges do **not** determine the
-   degree in general: a periodic axis gives both classes `[0, n)` under either
+   degree in general: on a periodic grid both classes can be `[0, n)` under either
    assignment, and halo padding makes the relative widths arbitrary. A static degree
-   needs no periodicity and would not be ill-defined — it is *deriving extents* that
-   needs the degree together with a periodicity and halo policy. Revisit if that
+   is a property of the infinite line and would not be ill-defined — it is *deriving
+   extents* that needs the degree together with the grid's wrap-around and halo policy. Revisit if that
    surface lands — but note that a degree is *canonical* for a mesh
    location and only *declarational* for a Cartesian axis, so it belongs on the
    `LocationIndex` of the main note's item 8 rather than here

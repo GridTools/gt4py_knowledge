@@ -27,7 +27,7 @@ npx -y @marp-team/marp-cli@4 --no-stdin \
 
 One declaration for offset, local dimension and provider key
 
-ADR 0029 (dimensions) · ADR 0030 (connectivities)
+ADR 0030 (dimensions) · ADR 0031 (connectivities)
 
 > **Appendix** to [Connectivities as types](connectivities-as-types), summarising the note it is published alongside; where the two disagree the note is authoritative. Every slide links the section it compresses, and the deck adds no facts of its own. Rendering instructions are on the slide before this one.
 
@@ -81,12 +81,13 @@ The class *contains* its local dimension and *is* its own provider key. Nothing 
 
 ## Identity is the qualified Python name
 
-`tag = f"{cls.__module__}.{cls.__qualname__}"`
+`tag = f"{cls.__module__}:{cls.__qualname__}"`
 
-- the static view (nominal types) and the runtime view (`is`) agree by construction
-- reconstruction from the IR is an **import**, the way `pickle` references a class
-- so `<locals>` dimensions are rejected, and a redefinition is a *different* connectivity
-- the IR names a connectivity by its `offset_tag` = its local dimension's tag, so shifts, reductions and sparse arguments find one table under **one** string
+- dimension classes with equal `DimensionRef`s are the same dimension: a re-run cell is no new dimension
+- below the frontend a dimension is a **`DimensionRef` value**: nothing is imported from a tag
+- a dimension pickles as its ref, so notebook dimensions reach compile workers; `<locals>` dimensions are rejected
+- a connectivity compares by its `ConnectivityRef`: re-run unchanged it is the same connectivity, with other dimensions or counts a different one
+- the IR names a connectivity by its `offset_tag` = the tag of its nested `Local` (a sharer: its own tag), so shifts, reductions and sparse arguments find one table under **one** string
 
 → [Identity](connectivities-as-types#identity-is-the-qualified-python-name)
 
@@ -152,7 +153,7 @@ In *n* dimensions the grid is the product complex, so `Dims[...]` is one stagger
 
 ## What it deletes
 
-`FieldOffset` · bare-name provider keys · the `_Staggered` name prefix · `_CONST_DIM` as a magic name · `SparseTag` · `NamedIndex` · the dimension half of the mypy plugin · `DimensionKind.LOCAL` · the `V2EDim`-next-to-`V2E` convention
+`FieldOffset` · bare-name provider keys · the `_Staggered` name prefix · `_CONST_DIM` as a magic name · `SparseTag` · `NamedIndex` · the dimension half of the mypy plugin · the `V2EDim`-next-to-`V2E` convention
 
 Of ten cross-object identity constraints: **six dissolve**, three collapse into one bind-time check, one remains.
 
@@ -164,12 +165,13 @@ Of ten cross-object identity constraints: **six dissolve**, three collapse into 
 
 | PR | Contents |
 | --- | --- |
-| A #2899 | dimensions as classes, `Staggered[D]`, ADR 0029 |
-| B #2907 | `NeighborConnectivity`, `LocalDimensionIndex`, ADR 0030 |
-| C #2910 | class-keyed providers, `FieldOffset` removed, migration script |
-| D #2912 | `MultiDimensionIndex`, typed embedded positions |
+| #3087, #3088 | preparations, `NamedRange` → `DimensionRange` |
+| A #2899 | dimensions as classes, `DimensionRef`, `Staggered[D]`, ADR 0030 |
+| B #2907 | `NeighborConnectivity`, `ConnectivityRef`, `LocalDimensionIndex` (kind `LOCAL` stays), shared local dimensions, ADR 0031 |
+| C #2910 | providers keyed by declarations, checked at every entry point; `FieldOffset` removed; migration script |
+| D #2912 | `MultiDimensionIndex` (shape checked, not the owner), embedded positions keyed by `DimensionRef` |
 
-ICON4Py: the script rewrites 4 files and reports 46 provider keys to decide.
+ICON4Py: the script rewrites 10 files and reports 52 string provider keys to rekey.
 
 → [Implementation](connectivities-as-types#implementation)
 

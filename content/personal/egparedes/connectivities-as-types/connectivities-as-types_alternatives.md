@@ -28,10 +28,9 @@ statically meaningful.
 
 **`(name, kind)` value equality with an interning registry** (the design of
 [[shared/dimensions-as-types|dimensions as types]] and GridTools/gt4py#2844).
-Keeps independently declared same-named dimensions interchangeable and
-avoids the importability rule. Rejected because it decouples the Python
-type's identity from the IR's, needs a registry plus `copyreg` plus a custom
-fingerprint deconstructor to paper over that gap, and cannot give a nested
+Keeps independently declared same-named dimensions interchangeable.
+Rejected because same-named dimensions from two modules become one, it needs a
+name-keyed registry, and it cannot give a nested
 `V2E.Local` a unique name without further convention. See [[personal/egparedes/connectivities-as-types/connectivities-as-types#identity-is-the-qualified-python-name|Identity]].
 
 **Integer type parameters for `max_neighbors`** (`LocalDimensionIndex[F: int, M: int]`).
@@ -52,6 +51,12 @@ because skip-value presence is configuration-dependent in ICON, so a static
 `min_neighbors` forces either duplicate classes or always-on skip handling.
 Declared counts stay available as a constraint; see [[personal/egparedes/connectivities-as-types/connectivities-as-types#binding-model|Binding model]].
 
-**Owner-less local axes as non-LOCAL dimensions.** Rejected: they would
+**Owner, sharers and counts on the local dimension** (`Local.owner`,
+`Local.sharers`, `LocalDimensionIndex(size=3)`), written when a declaration is
+created. It lets a declaration check its sharers on the spot, but makes a local
+dimension mutable state that a re-run notebook cell has to re-own, and puts data on
+a dimension that a synthesized stand-in (ADR 0030) cannot carry (ADR 0031).
+
+**Local axes declared on their own as non-LOCAL dimensions.** Rejected: they would
 become domain dimensions with a range in every program domain and lose the
 sparse storage treatment, changing ICON4Py's layout for `LsqUnkDim` fields.
