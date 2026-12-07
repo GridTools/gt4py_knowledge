@@ -115,13 +115,42 @@ implements it.
 |---|---|---|
 | E1 | `and` / `or` on scalar `bool` | The core gets Boolean connectives |
 | E2 | Bare declaration `x: T` followed by one assignment per path, with definite-assignment checking | Branches can produce values; SSA rebinding stays legal outside the core |
-| E3 | Integer and float literals, and Python numbers passed as arguments, take the dtype their context requires | `x + 1` is valid for any integer or float `x`; `f(3)` is valid for an `int` parameter |
+| E3 | Integer and float literals, and Python numbers passed as arguments, take the dtype their context requires; without a context an integer literal is `int64` and a float literal is `float64` | `x + 1` is valid for any integer or float `x`; `f(3)` is valid for an `int` parameter |
 | E4 | Plain functions that pass the `core` check are valid callees on every execution path | Core functions compose without decorators; today only the frontend and embedded execution accept them |
 | E5 | Elementwise lifting of `core` functions over fields, identical on every execution path | The core is usable in field operators, not only scan bodies; today embedded execution lifts by accident |
 | E6 | A written rule for each numerical edge case: either Python's behaviour, or "undefined" in PurePy's sense | The core has one meaning everywhere |
 
 PurePy's `int <: float` rule is deliberately left out of the core: mixed
 int/float code stays a gt4py type error, so it never enters the shared subset.
+
+### Decisions taken
+
+Decided by the author on 2026-12-07; not yet reviewed by the team.
+
+- **Guiding rule.** Embedded execution follows Python and, where it says
+  something, the Python array API standard. This is read as: whatever gt4py
+  accepts gives the value Python and the array API give; gt4py may reject more
+  than they do. The no-implicit-promotion rule therefore stays.
+- **Literals (E3).** A literal or a Python number takes the dtype of the operand
+  or parameter it meets, as the array API specifies for Python scalars and as
+  NumPy 2 does. Details:
+  - with no context, `int64` and `float64`, replacing today's
+    `int32`-if-it-fits rule;
+  - an integer literal outside the range of its target dtype is an error;
+  - an integer literal in a float context is rounded, as in Python;
+  - a float literal with an integer operand is rejected.
+- **Integer `/`.** The result is `float64` for every integer operand type, as in
+  Python and NumPy. Writing it to an integer field is then a type error, and
+  users write `//` or a cast. Truncating division is ruled out. gtfn lowers `/`
+  to the C++ operator, which truncates on integers, so it probably has to
+  change; this comes from reading the source, not from a run.
+- **Floating point (E6).** The specification defines each of `+ - * /` as one
+  IEEE 754 operation in source order. Embedded execution and `itir_python` are
+  tested bit-exactly. Compiled backends are tested within a per-test tolerance,
+  and math functions are specified up to a stated error. Tolerance is a test
+  policy, not part of the semantics.
+- **`if` and `match`.** Scalar-only for now: the test is a scalar `bool` and one
+  branch runs. Conditions over domains need syntax of their own.
 
 ### Specification structure and method
 
@@ -260,8 +289,9 @@ Adapters planned: plain Python, mypy, the `purepy` reference implementation
 Status on 2026-12-07: the technical part of phase 0 is done for embedded
 execution and `itir_python`, and for PurePy; see the
 [[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_probes|probe record]].
-Still open in phase 0: the same probes on gtfn, and the decisions listed under
-open questions.
+Four of the phase-0 decisions are taken and listed under "Decisions taken".
+Still open in phase 0: the same probes on gtfn, and the remaining open
+questions.
 
 | Phase | Work | Deliverable | Exit criterion |
 |---|---|---|---|
@@ -302,24 +332,22 @@ specification is published with the gt4py documentation.
 
 Decisions needed (phase 0 unless noted):
 
-1. **Literal default dtype under E3.** What dtype does a literal have when no
-   context fixes it, and is changing today's `int32`-if-it-fits rule acceptable
-   for existing code?
+1. **Migration to the new literal default.** The default is decided (`int64`,
+   `float64`; see "Decisions taken"). Open: how to roll out the change from
+   today's `int32`-if-it-fits rule, which breaks code where an unannotated
+   literal later meets an `int32`.
 2. **Branches in lifted core functions (E5).** An `if`, `and` or `or` in a
    function lifted over fields may be compiled to an elementwise selection that
    evaluates both sides. The core semantics evaluates only one. The rule has to
    say whether an error or undefined operation in the unselected side may
    surface.
-3. **Floating-point evaluation in the core (E6).** Full agreement with Python
-   forbids reordering and fused multiply-add in core code, at a performance
-   cost. The alternative is to compare values within a tolerance and weaken the
-   claim of exact agreement.
-4. **Integer overflow, integer division and division by zero (E6).** Proposed:
-   overflow and division by zero are undefined in the core, since `int` is
-   unbounded in PurePy and 64-bit in gt4py, and Python raises where gt4py
-   returns `inf`, `nan` or `0`. Integer `/` either becomes a float in the
-   static type too, as in Python and as the probed paths already compute, or is
-   excluded from the core.
+3. **Floating-point evaluation in the core (E6): decided.** Exact semantics,
+   bit-exact tests on the reference paths, tolerance on compiled backends; see
+   "Decisions taken".
+4. **Integer overflow and division by zero (E6).** Proposed: both are undefined
+   in the core, since `int` is unbounded in PurePy and 64-bit in gt4py, and
+   Python raises where gt4py returns `inf`, `nan` or `0`. Integer `/` is
+   decided: a `float64` result.
 5. **Conflict-register entries that need a team decision** rather than the
    snapshot's interpretation: C2 (default domains of multiple outputs), C5
    (`**`), C6 (`not` on fields), C9 (reduction identities), C14 (numerical
@@ -355,8 +383,10 @@ Overlaps and conflicts with existing proposals:
 - [[personal/havogt/boundary-condition-syntax/boundary-condition-syntax|Boundary-condition syntax]]:
   conflict. It explores `if`/`elif`/`else` and `match` over domain conditions as
   sugar for `concat_where`. This plan fixes `if` to a scalar `bool` test, as
-  PurePy does, and `match` is PurePy syntax with PurePy's meaning. Giving either
-  a second meaning in field operators has to be decided explicitly.
+  PurePy does, and `match` is PurePy syntax with PurePy's meaning. The decision
+  here is scalar-only for now, which is compatible with that proposal's first
+  steps (`cases(...)`, `concat[...]`, `with concatenated()`) and conflicts only
+  with its `if`/`elif`/`else` and `match` forms.
 - [[personal/havogt/scan-redesign/scan-redesign|Scan redesign]] and
   [[personal/tehrengruber/scan-design/scan-design|Redesign of the vertical scan]]:
   the specification formalises the current scalar-recurrence `scan_operator`. A
