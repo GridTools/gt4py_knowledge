@@ -62,7 +62,7 @@ suppresses for its overload pairs.
   (`offset_provider_to_type`). Reductions over the shared axis take the neighbor
   structure from any bound table over it (`connectivity_key_over`: the one keyed
   by the local dimension's tag if bound, else the smallest bound key whose local
-  dimension equals it as a ref, which raises `KeyError` if there is none).
+  dimension has the same definition, which raises `KeyError` if there is none).
 - **Write an adopted or shared `Local` as a `TypeAlias`.** `Local: TypeAlias =
   C2E.Local` is what keeps mypy treating `C2CE.Local` as a type; with a plain
   assignment it is "not valid as a type" there (pyright accepts either, but

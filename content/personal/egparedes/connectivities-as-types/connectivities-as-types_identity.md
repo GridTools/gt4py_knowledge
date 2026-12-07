@@ -8,38 +8,38 @@ status: draft
 
 > **Appendix** to [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]].
 > The mechanics behind rules 1 and 3-6 of *Identity is the qualified Python name*:
-> `DimensionRef`, pickling as a ref, fingerprinting, the injective
+> `DimensionDefinition`, pickling as a definition, fingerprinting, the injective
 > codegen mangling, and the `Staggered[D]` tag grammar.
 
 ## Rule 1 — two levels
 
-1. **Nothing is imported from a tag.** `DimensionRef(module, qualname, kind,
-   is_cartesian_axis, base)` is frozen, interned and pickled by value. Comparing a ref
+1. **Nothing is imported from a tag.** `DimensionDefinition(module, qualname, kind,
+   is_cartesian_axis, base)` is frozen, interned and pickled by value. Comparing a definition
    with a dimension class raises `TypeError`, since one side missed its conversion;
-   hash-based lookups cannot be checked and are misses. `AxisLiteral` stores the ref.
-   `DimensionRef.from_tag(tag, kind, is_cartesian_axis=...)` rebuilds one from text:
+   hash-based lookups cannot be checked and are misses. `AxisLiteral` stores the definition.
+   `DimensionDefinition.from_tag(tag, kind, is_cartesian_axis=...)` rebuilds one from text:
    the pretty printer prints short names plus a header with each dimension's tag, kind
-   and axis flag, from which the parser rebuilds the refs. The roundtrip backend, which
+   and axis flag, from which the parser rebuilds the definitions. The roundtrip backend, which
    runs on classes, declares each dimension in its generated source with
-   `common.synthesize_dimension(DimensionRef(...))`, a class equal to the original.
+   `common.synthesize_dimension(DimensionDefinition(...))`, a class equal to the original.
    `Staggered[D]` tags use the small grammar `<owner tag>[<base tag>]`.
 
 ## Rules 3-6 — registry, fingerprints, mangling, staggering
 
 3. **No registry.** A `copyreg` reduction on both dimension metaclasses pickles every
-   dimension class, `Staggered[D]` included, as its `DimensionRef`; loading returns the
-   loaded class with that ref (a `sys.modules` lookup, no import), else
-   `synthesize_dimension(ref)`. By-value picklers such as `cloudpickle` bypass it and
+   dimension class, `Staggered[D]` included, as its `DimensionDefinition`; loading returns the
+   loaded class with that definition (a `sys.modules` lookup, no import), else
+   `synthesize_dimension(definition)`. By-value picklers such as `cloudpickle` bypass it and
    cannot rebuild a dimension.
-4. **Fingerprints are the `DimensionRef`.** A dimension is deconstructed as its ref
-   only, so a synthesized stand-in fingerprints like the class. The ref has the `kind`, which
+4. **Fingerprints are the `DimensionDefinition`.** A dimension is deconstructed as its definition
+   only, so a synthesized stand-in fingerprints like the class. The definition has the `kind`, which
    decides a field's layout order and the scan axis, and the axis level
    (`CartesianAxisIndex` versus `DimensionIndex`), on which index arithmetic depends —
    so a dimension redefined under the same name with another of either does *not* reuse
    cached stages or artifacts. `Staggered[D]` goes
    through its base and inherits this; its base cannot be flipped in place, since
    the class is built from its base and its tag embeds the base tag. A connectivity
-   declaration is fingerprinted by its `ConnectivityRef`: qualified name, the refs of
+   declaration is fingerprinted by its `ConnectivityRef`: qualified name, the definitions of
    its domain, codomain and local dimension, and its counts. Consequently the ADR 0023 build cache invalidates on module renames.
 5. **Codegen names need injective mangling.** `codegen_name(tag)` is a prefix
    escape — `_`→`_u`, `.`→`_d`, `:`→`_c`, `[`→`_l`, `]`→`_r` — used by gtfn, DaCe, the
@@ -58,7 +58,7 @@ status: draft
 
 - **IR and serialization.** The tag is
   `gt4py.next.common.dimensions:Staggered[<base tag>]` — the one tag that is not a
-  qualified name. `DimensionRef.from_tag` parses the `<owner>[<base>]` grammar
+  qualified name. `DimensionDefinition.from_tag` parses the `<owner>[<base>]` grammar
   without importing the base, the IR pretty-parser accepts it, and `codegen_name`
-  escapes the brackets. Pickling goes through the ref, whose `base` rebuilds the
+  escapes the brackets. Pickling goes through the definition, whose `base` rebuilds the
   partner on load; fingerprints are likewise taken through the base.

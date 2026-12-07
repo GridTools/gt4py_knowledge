@@ -83,9 +83,9 @@ The class *contains* its local dimension and *is* its own provider key. Nothing 
 
 `tag = f"{cls.__module__}:{cls.__qualname__}"`
 
-- dimension classes with equal `DimensionRef`s are the same dimension: a re-run cell is no new dimension
-- below the frontend a dimension is a **`DimensionRef` value**: nothing is imported from a tag
-- a dimension pickles as its ref, so notebook dimensions reach compile workers; `<locals>` dimensions are rejected
+- dimension classes with equal `DimensionDefinition`s are the same dimension: a re-run cell is no new dimension
+- below the frontend a dimension is a **`DimensionDefinition` value**: nothing is imported from a tag
+- a dimension pickles as its definition, so notebook dimensions reach compile workers; `<locals>` dimensions are rejected
 - a connectivity compares by its `ConnectivityRef`: re-run unchanged it is the same connectivity, with other dimensions or counts a different one
 - the IR names a connectivity by its `offset_tag` = the tag of its nested `Local` (a sharer: its own tag), so shifts, reductions and sparse arguments find one table under **one** string
 
@@ -166,10 +166,10 @@ Of ten cross-object identity constraints: **six dissolve**, three collapse into 
 | PR | Contents |
 | --- | --- |
 | #3087, #3088 | preparations, `NamedRange` → `DimensionRange` |
-| A #2899 | dimensions as classes, `DimensionRef`, `Staggered[D]`, ADR 0030 |
+| A #2899 | dimensions as classes, `DimensionDefinition`, `Staggered[D]`, ADR 0030 |
 | B #2907 | `NeighborConnectivity`, `ConnectivityRef`, `LocalDimensionIndex` (kind `LOCAL` stays), shared local dimensions, ADR 0031 |
 | C #2910 | providers keyed by declarations, checked at every entry point; `FieldOffset` removed; migration script |
-| D #2912 | `MultiDimensionIndex` (shape checked, not the owner), embedded positions keyed by `DimensionRef` |
+| D #2912 | `MultiDimensionIndex` (shape checked, not the owner), embedded positions keyed by `DimensionDefinition` |
 
 ICON4Py: the script rewrites 10 files and reports 52 string provider keys to rekey.
 

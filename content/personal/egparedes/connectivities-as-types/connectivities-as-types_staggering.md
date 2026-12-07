@@ -242,8 +242,8 @@ Numbered as in the main note's *Open questions*.
    readable without the declaration, the frontend and embedded shift test matrix
    doubles, and the keyword would have to be folded into the dimension fingerprint.
    That last cost is now a known quantity rather than an open hole: Identity rule 4
-   fingerprints a dimension by its `DimensionRef`, so an
-   alignment would be one more field of the ref. Not in this stack.
+   fingerprints a dimension by its `DimensionDefinition`, so an
+   alignment would be one more field of the definition. Not in this stack.
 
 6. **`kind`'s other two jobs.** Besides marking a local dimension (`LOCAL` stays,
    ADR 0031), `kind` is a layout sort key and a name for the scan axis. Layout is a property of the field,
