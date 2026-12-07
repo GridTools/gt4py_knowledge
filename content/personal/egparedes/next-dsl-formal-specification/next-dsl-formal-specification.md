@@ -25,7 +25,8 @@ That snapshot anticipates a later normative specification; this plan is that
 follow-up.
 
 PurePy is a formally specified, mutation-free subset of Python for scientific
-computing, with a public conformance suite of a few thousand test files. Comparing it
+computing, with a public conformance suite of 896 tests and a public reference
+implementation. Comparing it
 with the snapshot showed that the two languages share a philosophy (purity,
 mandatory annotations, Boolean-only tests, no loops) but almost no usable
 syntax, and that a few small changes on the gt4py side would give them a common
@@ -45,7 +46,8 @@ Three things are missing today:
 The full comparison is in the
 [[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_purepy-compatibility|compatibility appendix]].
 It used PurePy v0.27.9 and the snapshot's rules for gt4py at `f3b3ab28`. The
-gt4py statements were then probed on embedded execution and `itir_python`; the
+gt4py statements were then probed on embedded execution and `itir_python`, and
+the PurePy statements with the reference implementation at v0.27.12; the
 [[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_probes|probe record]]
 lists what was confirmed and corrected, and the points below reflect it:
 
@@ -169,10 +171,11 @@ failures unless the test is on that implementation's expected-failures list.
 
 | Reported outcome | Meaning | Exit status |
 |---|---|---|
-| `unsupported` | Valid, but the implementation declares it does not support it | 6 |
+| `unsupported` | Valid, but the implementation declares it does not support it | 8 |
 | `crash` | Any other failure, for example `AssertionError`, `NameError` or `NotImplementedError` | other |
 
-A crash never counts as a rejection. The snapshot records several inputs that
+Statuses 6 and 7 are left free because the `purepy` implementation uses them
+for "stuck" and "fuel exhausted". A crash never counts as a rejection. The snapshot records several inputs that
 gt4py turns away only by crashing (chained assignment, names in local
 annotations, same-named captures); under this protocol those are failures.
 
@@ -242,11 +245,17 @@ Generated tests share a source with the checker, so they only show that an
 implementation matches the tables. The tables are reviewed by hand, and every
 table row also has at least one hand-written test.
 
-Adapters planned: plain Python, mypy, a PurePy implementation (core only, if one
-is available), the reference checker, the gt4py frontend, and the embedded,
+Adapters planned: plain Python, mypy, the `purepy` reference implementation
+(core only), the reference checker, the gt4py frontend, and the embedded,
 `itir_python` and gtfn execution paths.
 
 ### Phases
+
+Status on 2026-12-07: the technical part of phase 0 is done for embedded
+execution and `itir_python`, and for PurePy; see the
+[[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_probes|probe record]].
+Still open in phase 0: the same probes on gtfn, and the decisions listed under
+open questions.
 
 | Phase | Work | Deliverable | Exit criterion |
 |---|---|---|---|
@@ -310,12 +319,10 @@ Decisions needed (phase 0 unless noted):
    semantics), C18 (aliasing).
 6. **Format of the specification.** Markdown with the rules in a
    machine-readable source, or LaTeX with Ott as PurePy uses.
-7. **PurePy implementation.** The conformance suite is public in
-   [purepy-spec](https://github.com/purepy-org/purepy-spec). A listing of the
-   `purepy-org` repositories showed no interpreter or checker by name; the web
-   playground and the `isabelle-python-codegen` repository were not examined.
-   Without an implementation, the PurePy side of the core is checked with Python
-   and mypy only.
+7. **PurePy implementation: resolved.** A `purepy` checker and interpreter is
+   public and passes its own conformance suite here, so the PurePy side of the
+   core tests can run against it. The specification pins PurePy v0.27.12, whose
+   rules are unchanged from v0.27.9. Details are in the probe record.
 8. **Running core value tests on gt4py backends.** Which wrapping the harness
    uses before E5 exists: a scan body over a one-level column, or something
    else.

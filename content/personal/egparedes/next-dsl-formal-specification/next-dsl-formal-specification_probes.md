@@ -1,5 +1,5 @@
 ---
-title: "Probe record: gt4py.next behaviour behind the formal-specification plan"
+title: "Probe record: gt4py.next and PurePy behaviour behind the formal-specification plan"
 author: egparedes
 tags: [documentation, dsl, specification, purepy, conformance, frontend, type-system, field-operators, scan, embedded, validation]
 created: 2026-12-07
@@ -8,11 +8,11 @@ status: draft
 
 > **Context.** Appendix to
 > [[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification|the formal-specification work plan]].
-> It records the phase-0 probes of the gt4py behaviour that the plan and the
+> It records the phase-0 probes of the gt4py and PurePy behaviour that the plan and the
 > [[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_purepy-compatibility|compatibility appendix]]
 > rely on. Where this record and those documents differ, this record is right.
 
-## What was run
+## gt4py: what was run
 
 - **gt4py:** `f3b3ab28ecfc4de6ef914d6e7bed17a5447fd43f` (the snapshot's baseline),
   reported version `1.2.3.post5+f3b3ab28e`, installed from a clean clone.
@@ -29,7 +29,7 @@ status: draft
 The script makes no assertions. The table at the end is its output, with two
 long type dumps shortened.
 
-## Findings
+## gt4py: findings
 
 ### Confirmed
 
@@ -101,7 +101,7 @@ long type dumps shortened.
    added.
 6. **Attribution tests have a first target:** the diagnostic in B7e.
 
-## Full results
+## gt4py: full results
 
 "ok" in the decoration column means the module imported without error. A dash
 means the probe has no `run` function or did not reach that stage. Values are
@@ -162,3 +162,68 @@ shown as `(values, dtype)`.
 | D6b | C6: `not` on a bool field | ok | TypeError: The truth value of a Field is ambiguous. For one element Fields use '.as_scalar()'. | ([False, True, False], 'bool') |
 | D6c | C6: `~` on a scalar bool inside an operator (Python: ~True == -2) | ok | ([True, False, True], 'bool') | ([True, False, True], 'bool') |
 | D7 | C5: int64 field `**` int64 field with a negative exponent (Python: 2 ** -1 == 0.5) | ok | ValueError: Integers to negative integer powers are not allowed. | ValueError: Integers to negative integer powers are not allowed. |
+
+## PurePy: what was checked
+
+- **Version.** The specification is now at v0.27.12; the compatibility analysis
+  used v0.27.9. A diff of the specification sources between the two tags shows
+  no change to the grammar, the operator table, subtyping, the assignment
+  rules, the predefined modules, the exclusion tables, or the description of
+  the conformance suite. One sentence of the conformance definition changed: it
+  no longer requires an implementation to accept *exactly* the well-formed
+  programs. The plan therefore pins v0.27.12.
+- **Reference implementation.** A `purepy` type checker and interpreter is
+  public, as a wheel attached to the releases of
+  [isabelle-purepy](https://github.com/purepy-org/isabelle-purepy)
+  (`purepy-0.27.12-py3-none-any.whl`). `purepy --check file.py` checks and
+  `purepy file.py` runs. The package named `purepy` on PyPI is an unrelated
+  project.
+- **Conformance suite.** `purepy-conformance` 0.27.12, from the releases of
+  [purepy-spec](https://github.com/purepy-org/purepy-spec), holds 896 tests. A
+  test is one `name.py`, or a directory with `main.py` and helper modules, with
+  the expected outcome in companion files. Run in this environment, the suite
+  passed 896 of 896 with plain Python and mypy 2.4.1
+  (`purepy-conformance --python-mode`), and 896 of 896 with `purepy` as checker
+  and interpreter.
+- **Exit statuses of `purepy`.** 0 accepted, 1 outside the syntax, 3 ill-formed,
+  4 undefined behaviour, 5 excluded from this version. Its README also lists 6
+  (stuck) and 7 (fuel exhausted).
+- **One program per directory.** `purepy --check` treats the directory of the
+  given file as the program, so unrelated files next to it are checked too.
+
+## PurePy: probes of the core
+
+Script: `purepy_probes.py`, next to this file, run as
+`python purepy_probes.py path/to/purepy` with `purepy` 0.27.12 and CPython
+3.12. Each cell is the exit status and the last line of output.
+
+Every statement the compatibility appendix makes about these cases holds:
+
+- The constructs of extensions E1–E4 are valid PurePy and give Python's result
+  (P01–P04, P09).
+- `int / int` is a `float` (P05, P06), `//` floors (P07), and division by zero
+  raises (P08).
+- `&`, `~` and unpacking are "excluded from this version", exit status 5
+  (P13, P14, P17).
+- Rebinding and unannotated locals are ill-formed, exit status 3 (P15, P16).
+- Rejections name the rule, for example `[typing-rejects, rule assign, Figure 3.3–1]`.
+
+| Id | Program | `purepy --check` | `purepy` | Python |
+|---|---|---|---|---|
+| P01 | `and`, `or`, `not` on bools | 0: ok | 0: True | 0: True |
+| P02 | Bare declaration, then one assignment per branch | 0: ok | 0: -2.0 | 0: -2.0 |
+| P03 | `x + 1` with `x: int` | 0: ok | 0: 4 | 0: 4 |
+| P04 | `x + 1` with `x: float` | 0: ok | 0: 4.0 | 0: 4.0 |
+| P05 | `int / int` returning `float` | 0: ok | 0: -3.5 | 0: -3.5 |
+| P06 | `int / int` returning `int` | 3: 2:11: expected type int, given float [typing-rejects, rule return, Figure 3.3–1] | 3: 2:11: expected type int, given float [typing-rejects, rule return, Figure 3.3–1] | 0: -3.5 |
+| P07 | `-7 // 2` | 0: ok | 0: -4 | 0: -4 |
+| P08 | Float division by zero | 0: ok | 1: ZeroDivisionError | 1: ZeroDivisionError: float division by zero |
+| P09 | Plain function calling a plain function | 0: ok | 0: 3.0 | 0: 3.0 |
+| P10 | Module-level dataclass: construction and field access | 0: ok | 0: 3.0 | 0: 3.0 |
+| P11 | Tuple parameter indexed with a literal | 0: ok | 0: 3.0 | 0: 3.0 |
+| P12 | Conditional expression with `not` | 0: ok | 0: 6.0 | 0: 6.0 |
+| P13 | `&` on bools | 5: 2:11: binary operator '&' not allowed in PurePy (excluded from this version) [excluded-for-now] | 5: 2:11: binary operator '&' not allowed in PurePy (excluded from this version) [excluded-for-now] | 0: False |
+| P14 | `~` on a bool | 5: 2:11: unary operator '~' not allowed in PurePy (excluded from this version) [excluded-for-now] | 5: 2:11: unary operator '~' not allowed in PurePy (excluded from this version) [excluded-for-now] | 0: -2 |
+| P15 | Rebinding a declared name | 3: 3:4: 'y' is already assigned [typing-rejects, rule assign, Figure 3.3–1] | 3: 3:4: 'y' is already assigned [typing-rejects, rule assign, Figure 3.3–1] | 0: 2.0 |
+| P16 | Unannotated local | 3: 2:4: 'y' is assigned but never declared [typing-rejects, rule assign, Figure 3.3–1] | 3: 2:4: 'y' is assigned but never declared [typing-rejects, rule assign, Figure 3.3–1] | 0: 2.0 |
+| P17 | Unpacking assignment | 5: 2:4: unpacking assignment not allowed in PurePy (excluded from this version) [excluded-for-now] | 5: 2:4: unpacking assignment not allowed in PurePy (excluded from this version) [excluded-for-now] | 0: 2.0 |
