@@ -73,8 +73,9 @@ lists what was confirmed and corrected, and the points below reflect it:
   - A scalar function cannot be applied to fields inside a field operator.
     Called from Python, embedded execution lifts it by accident and
     `itir_python` crashes.
-- **Silent differences inside the core.** Integer overflow wraps, integer `/`
-  truncates toward zero, integer `//` by zero gives `0`, and floating-point
+- **Differences inside the core that raise no error.** Integer overflow wraps,
+  integer `/` has an integer static type but computes a float that is truncated
+  on write, integer `//` by zero gives `0`, and floating-point
   operations may be reordered. `//` and `%` on negative operands matched Python
   on the two probed paths; gtfn is untested.
 
@@ -174,8 +175,11 @@ failures unless the test is on that implementation's expected-failures list.
 | `unsupported` | Valid, but the implementation declares it does not support it | 8 |
 | `crash` | Any other failure, for example `AssertionError`, `NameError` or `NotImplementedError` | other |
 
-Statuses 6 and 7 are left free because the `purepy` implementation uses them
-for "stuck" and "fuel exhausted". A crash never counts as a rejection. The snapshot records several inputs that
+These statuses apply to the check step. When a well-formed test is then run,
+the run is compared by its outcome (printed output, or the exception raised),
+since a program that raises also exits with status 1. Statuses 6 and 7 are left
+free because the `purepy` implementation uses them for "stuck" and "fuel
+exhausted". A crash never counts as a rejection. The snapshot records several inputs that
 gt4py turns away only by crashing (chained assignment, names in local
 annotations, same-named captures); under this protocol those are failures.
 
@@ -207,7 +211,9 @@ def f(a: Field[Dims[I], float64], b: Field[Dims[I], int64]) -> Field[Dims[I], fl
   types.
 - `core` tests import nothing outside PurePy's predefined modules and are valid
   PurePy modules. Value tests print results at module level, as PurePy's do, so
-  plain Python, mypy and a PurePy implementation can run them unchanged. How a gt4py
+  plain Python, mypy and a PurePy implementation can run them unchanged. Each is
+  checked in a directory of its own, because `purepy --check` checks every
+  module beside the one it is given. How a gt4py
   backend executes such a module is a phase-1 design item: today a scalar
   function only runs as a scan body, and lifting (E5) is still `proposed`.
 - Known deviations of an implementation live in a per-implementation
@@ -311,8 +317,9 @@ Decisions needed (phase 0 unless noted):
 4. **Integer overflow, integer division and division by zero (E6).** Proposed:
    overflow and division by zero are undefined in the core, since `int` is
    unbounded in PurePy and 64-bit in gt4py, and Python raises where gt4py
-   returns `inf`, `nan` or `0`. Integer `/` either becomes a float, as in
-   Python, or is excluded from the core.
+   returns `inf`, `nan` or `0`. Integer `/` either becomes a float in the
+   static type too, as in Python and as the probed paths already compute, or is
+   excluded from the core.
 5. **Conflict-register entries that need a team decision** rather than the
    snapshot's interpretation: C2 (default domains of multiple outputs), C5
    (`**`), C6 (`not` on fields), C9 (reduction identities), C14 (numerical

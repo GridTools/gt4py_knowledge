@@ -520,6 +520,19 @@ probe(
 )
 
 probe(
+    "D1c",
+    "Integer `/` used before the write: `(a / b) * 2` with -7 and 2 (-6: truncated quotient; -7: float quotient)",
+    """
+    @gtx.field_operator
+    def f(a: FL, b: FL) -> FL:
+        return (a / b) * astype(2, int64)
+
+    def run(backend):
+        return call(f, fld([7, -7, 1], int64), fld([2, 2, 2], int64), backend=backend, dtype=int64)
+    """,
+)
+
+probe(
     "D1b",
     "Integer `/` on int64 fields annotated as returning a float64 field",
     """

@@ -17,7 +17,7 @@ status: draft
 - **gt4py:** `f3b3ab28ecfc4de6ef914d6e7bed17a5447fd43f` (the snapshot's baseline),
   reported version `1.2.3.post5+f3b3ab28e`, installed from a clean clone.
 - **Environment:** CPython 3.12.13, NumPy 2.5.5, Linux x86-64.
-- **Script:** `gt4py_probes.py`, next to this file. It holds 53 probes. Each is a
+- **Script:** `gt4py_probes.py`, next to this file. It holds 54 probes. Each is a
   small module that is imported (the *decoration* stage) and, where it defines
   `run`, executed with field-level embedded execution and with
   `gtx.itir_python`.
@@ -46,14 +46,18 @@ long type dumps shortened.
   (C1). A local annotated with `Field[...]` or `gtx.float64` raises
   `NameError` (C2a, C2b). Same-named captures with unequal values run on
   embedded and raise `NotImplementedError` on `itir_python` (C3).
-- **Integer `/` keeps an integer type** (B8a, B8b, D1b). Its values truncate
-  toward zero on both paths: `-7 / 2` gives `-3`, where Python gives `-3.5`
-  (D1).
+- **Integer `/` keeps an integer static type** (B8a, B8b, D1b). At run time, on
+  both probed paths, the quotient is a float that is truncated only when it is
+  written to an integer field: `-7 / 2` written directly gives `-3` (D1), but
+  `(-7 / 2) * 2` gives `-7`, not `-6` (D1c). The static type and the computed
+  value disagree. A backend with integer division would give `-6`; gtfn was not
+  probed.
 - **C6 is reproduced.** `~b` with a Python `True` passed for a
   zero-dimensional bool field gives `True` on embedded and `False` on
   `itir_python` (D5). `not field` is accepted at decoration, raises
   `TypeError` on embedded and computes the negation on `itir_python` (D6b).
-- **`int64` overflow wraps silently** on both paths (D4).
+- **`int64` overflow wraps** on both paths, with no error (D4). The harness
+  suppresses NumPy warnings, so a warning would not show here.
 
 ### Corrected
 
@@ -61,7 +65,7 @@ long type dumps shortened.
 |---|---|
 | gt4py rejects a plain function as a callee | The frontend accepts it at decoration. Embedded runs it as ordinary Python. `itir_python` fails during lowering with `EveValueError`, which is a crash, not a DSL error (B4). |
 | `//` and `%` on negative operands are backend-dependent | On embedded and `itir_python` both follow Python's floor rule for the tested inputs (D2a, D2b). gtfn was not tested. |
-| Division by zero yields an IEEE value or raises | Float division gives `inf`, `-inf` and `nan` on both paths (D3a). Integer `//` by zero gives `0` on both paths with no error (D3b). |
+| Division by zero yields an IEEE value or raises | Float division gives `inf`, `-inf` and `nan` on both paths (D3a). Integer `//` by zero gives `0` on both paths with no error (D3b; NumPy warnings are suppressed by the harness). |
 | Local annotations work only for builtin scalars | `float64`, a DSL builtin name, also works as a local annotation (A9). `gtx.float64` and `Field[...]` do not (C2a, C2b). |
 
 ### New
@@ -97,8 +101,8 @@ long type dumps shortened.
    crash on at least one path: C1, C2a, C2b, C3, B4, B5b and B5c.
 5. **The edge-case list (E6) changes.** `//` and `%` agree with Python on the
    two tested paths and need a gtfn probe before a rule is written. Integer
-   division by zero returning `0` and integer `/` truncating toward zero are
-   added.
+   division by zero returning `0`, and integer `/` computing a float under an
+   integer static type, are added.
 6. **Attribution tests have a first target:** the diagnostic in B7e.
 
 ## gt4py: full results
@@ -151,6 +155,7 @@ shown as `(values, dtype)`.
 | C2b | Local annotated with a module-prefixed dtype `gtx.float64` | NameError: name 'gtx' is not defined | — | — |
 | C3 | Parent and child operators capture the same name with unequal values | ok | ([3.0, 4.0, 5.0], 'float64') | NotImplementedError: Using closure vars with same name but different value across functions is not implemented yet. Collisions: 'factor'. |
 | D1 | Integer `/` on int64 fields: static type and computed values | ok | ([3, -3, 0], 'int64') | ([3, -3, 0], 'int64') |
+| D1c | Integer `/` used before the write: `(a / b) * 2` with -7 and 2 (-6: truncated quotient; -7: float quotient) | ok | ([7, -7, 1], 'int64') | ([7, -7, 1], 'int64') |
 | D1b | Integer `/` on int64 fields annotated as returning a float64 field | DSLError: Annotated return type does not match deduced return type: annotation is 'Field[[I], float64]', got 'Field[[I], int64]'. | — | — |
 | D2a | `//` with negative operands (Python: [3, -4, -4, 3]) | ok | ([3, -4, -4, 3], 'int64') | ([3, -4, -4, 3], 'int64') |
 | D2b | `%` with negative operands (Python: [1, 1, -1, -1]) | ok | ([1, 1, -1, -1], 'int64') | ([1, 1, -1, -1], 'int64') |
@@ -181,15 +186,18 @@ shown as `(values, dtype)`.
 - **Conformance suite.** `purepy-conformance` 0.27.12, from the releases of
   [purepy-spec](https://github.com/purepy-org/purepy-spec), holds 896 tests. A
   test is one `name.py`, or a directory with `main.py` and helper modules, with
-  the expected outcome in companion files. Run in this environment, the suite
+  the expected outcome in companion files. Run twice in this environment, the suite
   passed 896 of 896 with plain Python and mypy 2.4.1
   (`purepy-conformance --python-mode`), and 896 of 896 with `purepy` as checker
   and interpreter.
 - **Exit statuses of `purepy`.** 0 accepted, 1 outside the syntax, 3 ill-formed,
   4 undefined behaviour, 5 excluded from this version. Its README also lists 6
   (stuck) and 7 (fuel exhausted).
-- **One program per directory.** `purepy --check` treats the directory of the
-  given file as the program, so unrelated files next to it are checked too.
+- **One program per directory.** By default `purepy --check file.py` checks
+  every module in the directory of the file, so an unrelated file next to it
+  can make the check fail. `--module` checks the named module only. The
+  conformance runner copies each test into its own temporary directory before
+  checking it.
 
 ## PurePy: probes of the core
 
