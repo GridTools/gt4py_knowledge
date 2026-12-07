@@ -925,8 +925,8 @@ ranges, the printed-IR round trip and the `cartesian_shift` helper), GridTools/g
 (`connectivities-as-types-1-preparation`: open bounds for named slices), GridTools/gt4py#3088
 (`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`) and
 GridTools/gt4py#3092 (`connectivities-as-types-dace-preparation`: connectivity keys for
-the DaCe bindings). All four are re-implemented on #2899 `71024f84e` (heads: #2907 `1442336e6`,
-#2910 `076df700d`, #2912 `d9b1ecbf1`):
+the DaCe bindings). All four are re-implemented on #2899 `3bf99243f` (heads: #2907 `4f0dd78f9`,
+#2910 `24f5563b1`, #2912 `93c86a706`):
 
 | PR | Branch | What |
 | --- | --- | --- |
