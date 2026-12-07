@@ -8,57 +8,56 @@ status: final
 
 > **Appendix** to [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]].
 > The mechanics behind rules 1 and 3-6 of *Identity is the qualified Python name*:
-> reconstruction by import, the one `copyreg` hook, fingerprinting, the injective
+> `DimensionDefinition`, pickling as a definition, fingerprinting, the injective
 > codegen mangling, and the `Staggered[D]` tag grammar.
 
-## Rule 1 — reconstruction from the IR is an import
+## Rule 1 — two levels
 
-1. **Reconstruction from the IR is an import.** `resolve(tag)` imports the
-   longest importable module prefix and walks the rest as attributes (nested
-   classes like `V2E.Local` resolve naturally), the way `pickle` references a
-   class. Only where the module path ends is memoized: the attribute walk is
-   repeated, so a declaration redefined under the same name (a re-run
-   notebook cell) resolves to the new class. `AxisLiteral` stores only the tag
-   and derives `kind` and `dim` from it as read-only properties (the `TODO` at
-   `iterator/ir.py:93`); the derived `kind` is optional, since a local
-   dimension's is `None`;
-   printing IR never imports (`resolve_loaded`). `Staggered[D]` tags use the
-   small grammar `<owner tag>[<base tag>]`, resolved by subscripting the owner.
+1. **Nothing is imported from a tag.** `DimensionDefinition(module, qualname, kind,
+   is_cartesian_axis, base)` is frozen, interned and pickled by value. Comparing a definition
+   with a dimension class raises `TypeError`, since one side missed its conversion;
+   hash-based lookups cannot be checked and are misses. `AxisLiteral` stores the definition.
+   `DimensionDefinition.from_tag(tag, kind, is_cartesian_axis=...)` rebuilds one from text:
+   the pretty printer prints short names plus a header with each dimension's tag, kind
+   and axis flag, from which the parser rebuilds the definitions. The roundtrip backend, which
+   runs on classes, declares each dimension in its generated source with
+   `common.synthesize_dimension(DimensionDefinition(...))`, a class equal to the original.
+   `Staggered[D]` tags use the small grammar `<owner tag>[<base tag>]`.
 
 ## Rules 3-6 — registry, fingerprints, mangling, staggering
 
-3. **No registry.** Classes pickle by reference. One narrow `copyreg` hook
-   exists, for `Staggered[D]`, whose bracketed qualname `save_global` cannot
-   look up; it reduces to the base dimension and re-interns.
-4. **Fingerprints depend on qualified names, plus `kind`.** A dimension is
-   deconstructed as its by-reference name *and* its declaration-time `kind`, which
-   decides a field's layout order and the scan axis — so a dimension redefined under
-   the same name with another kind does *not* reuse artifacts. `Staggered[D]` goes
+3. **No registry.** A `copyreg` reduction on both dimension metaclasses pickles every
+   dimension class, `Staggered[D]` included, as its `DimensionDefinition`; loading returns the
+   loaded class with that definition (a `sys.modules` lookup, no import), else
+   `synthesize_dimension(definition)`.
+4. **Fingerprints are the `DimensionDefinition`.** A dimension is deconstructed as its definition
+   only, so a synthesized stand-in fingerprints like the class. The definition has the `kind`, which
+   decides a field's layout order and the scan axis, and the axis level
+   (`CartesianAxisIndex` versus `DimensionIndex`), on which index arithmetic depends —
+   so a dimension redefined under the same name with another of either does *not* reuse
+   cached stages or artifacts. `Staggered[D]` goes
    through its base and inherits this; its base cannot be flipped in place, since
-   the class is interned by base identity and its tag embeds the base tag. The axis
-   level (`CartesianAxisIndex` versus `DimensionIndex`) is deliberately *not*
-   fingerprinted: it changes what is accepted, never what is emitted. A connectivity
+   the class is built from its base and its tag embeds the base tag. A connectivity
    declaration is fingerprinted *additionally* by its domain, codomain, `Local` and
    counts. Consequently the ADR 0023 build cache invalidates on module renames.
 5. **Codegen names need injective mangling.** `codegen_name(tag)` is a prefix
-   escape — `_`→`_u`, `.`→`_d`, `[`→`_l`, `]`→`_r` — used by gtfn, DaCe, the
-   roundtrip backend and the nanobind bindings; its inverse
-   `from_codegen_name` is used by DaCe to parse names back. The simpler
+   escape — `_`→`_u`, `.`→`_d`, `:`→`_c`, `[`→`_l`, `]`→`_r` — used by gtfn, DaCe, the
+   roundtrip backend and the nanobind bindings. There is no inverse: DaCe gets the
+   provider keys of its connectivities passed in. The simpler
    "escape `__`, then replace `.`" is **not** injective (`".."` and `"_"`
    collide); the prefix escape is tested exhaustively over its alphabet up
    to length 4.
 6. **Staggering is part of the dimension change.** The `_Staggered` name
-   prefix needs the name→class lookup that type identity removes, so
-   `Staggered[D]` is a real class and part of ADR 0029 (PR A), together with
+   prefix needs a name→class lookup that qualified-name identity removes, so
+   `Staggered[D]` is a real class and part of ADR 0030 (PR A), together with
    the [[shared/connectivities-as-types/connectivities-as-types#cartesian-axis-dimensions|Cartesian axis dimensions]] its parameter is bounded on; see
    [[shared/connectivities-as-types/connectivities-as-types#staggeredd|`Staggered[D]`]].
 
 ## The `Staggered[D]` tag
 
 - **IR and serialization.** The tag is
-  `gt4py.next.common.Staggered[<base tag>]` — the one tag that is not a
-  qualified name. `resolve` parses the `<owner>[<base>]` grammar and
-  subscripts the owner, the IR pretty-parser accepts it, and `codegen_name`
-  escapes the brackets. `pickle` cannot look up a bracketed qualname, so one
-  `copyreg` hook reduces a staggered class to its base and re-subscripts on
-  load; fingerprints are likewise taken through the base.
+  `gt4py.next.common.dimensions:Staggered[<base tag>]` — the one tag that is not a
+  qualified name. `DimensionDefinition.from_tag` parses the `<owner>[<base>]` grammar
+  without importing the base, the IR pretty-parser accepts it, and `codegen_name`
+  escapes the brackets. Pickling goes through the definition, whose `base` rebuilds the
+  partner on load; fingerprints are likewise taken through the base.

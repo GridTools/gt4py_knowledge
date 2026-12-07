@@ -56,7 +56,7 @@ suppresses for its overload pairs.
   declaration *redefined* under the same tag (a re-run notebook cell) takes
   ownership over again rather than becoming a sharer, and the counts it repeats
   are then checked against the local dimension's own `size=`, not against what
-  the stale owner wrote. `ConstList` cannot be adopted: it belongs to no
+  the stale owner wrote. A constant list's dimension cannot be adopted: it belongs to no
   connectivity.
 - A connectivity can **share** another one's local dimension
   (`class C2CE(NeighborConnectivity[C, CE]): Local: typing.TypeAlias =
