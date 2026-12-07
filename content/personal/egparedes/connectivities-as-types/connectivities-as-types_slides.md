@@ -165,7 +165,7 @@ Of ten cross-object identity constraints: **six dissolve**, three collapse into 
 
 | PR | Contents |
 | --- | --- |
-| #3087, #3088 | preparations, `NamedRange` → `DimensionRange` |
+| #3091, #3087, #3088, #3092 | preparations, `NamedRange` → `DimensionRange` |
 | A #2899 | dimensions as classes, `DimensionDefinition`, `Staggered[D]`, ADR 0030 |
 | B #2907 | `NeighborConnectivity`, `ConnectivityRef`, `LocalDimensionIndex` (kind `LOCAL` stays), shared local dimensions, ADR 0031 |
 | C #2910 | providers keyed by declarations, checked at every entry point; `FieldOffset` removed; migration script |

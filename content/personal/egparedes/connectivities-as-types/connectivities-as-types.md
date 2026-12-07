@@ -400,9 +400,7 @@ stated as rules:
    `sys.modules` lookup, no import), else a synthesized equal one
    (`common.synthesize_dimension`), so a dimension declared in an interactive
    `__main__` (REPL, notebook, `python -c`) reaches a compile worker like any other.
-   By-value picklers such as `cloudpickle` cannot rebuild a dimension. The
-   process-pool runner still compiles in the calling thread, with a warning, a job
-   that references another class of an interactive `__main__`. A connectivity
+   By-value picklers such as `cloudpickle` cannot rebuild a dimension. A connectivity
    declaration has no reducer: it pickles by reference, like any class, and the
    toolchain carries its `ConnectivityRef`, pickled by value, instead.
 4. **Fingerprints are the `DimensionDefinition`.** A dimension is deconstructed as its definition
@@ -734,10 +732,10 @@ tables assign different neighbors to the same domain element. The model:
   not a connectivity; declaring them non-LOCAL instead would make them domain
   dimensions requiring a range in every program domain and would change
   ICON4Py's memory layout for those fields. (Backend support for sparse fields
-  over such an axis *other than* `ConstList` is not part of the stack:
+  over such an axis *other than* a constant list is not part of the stack:
   such a field still needs some bound table over its axis.)
-- `_CONST_DIM` is replaced by `iterator.builtins.ConstList`, one class used by iterator
-  embedded and the DaCe lowering, declared as a `DimensionIndex` of kind `LOCAL`. It
+- `_CONST_DIM` is replaced by a private `_ConstListDim` in each backend that needs
+  one (iterator embedded and the DaCe lowering), a `DimensionIndex` of kind `LOCAL`. It
   indexes no table and is never in a provider. (Type inference still
   represents a constant list as `ListType(offset_type=None)`.)
 - `neighbor_sum(..., axis=V2E.Local)` — the local axis stays **explicit**.
@@ -921,16 +919,18 @@ shifts lower with the offset's own tag, shift lowering is type-driven so
 module-qualified offsets (`a(mod.V2E)`) work, and a regression matrix
 {shift, `neighbor_sum`} × {tag ≠ variable name, tag ≠ local-dimension name}
 guards it. The rest is a stack of four GridTools/gt4py PRs, each meant to be
-green in CI on its own and based on the previous one, on top of two preparation PRs:
-GridTools/gt4py#3087 (`connectivities-as-types-1-preparation`: open named slices,
-the `cartesian_shift` helper and other preparations) and GridTools/gt4py#3088
-(`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`),
-both below #2899. All four are re-implemented on #2899 `01c39c7c4` (heads: #2907 `b21150c51`,
-#2910 `94ede7778`, #2912 `dd93e7a8a`):
+green in CI on its own and based on the previous one, on top of four preparation PRs, in order:
+GridTools/gt4py#3091 (`connectivities-as-types-0-common-cleanups`: readable infinite
+ranges, the printed-IR round trip and the `cartesian_shift` helper), GridTools/gt4py#3087
+(`connectivities-as-types-1-preparation`: open bounds for named slices), GridTools/gt4py#3088
+(`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`) and
+GridTools/gt4py#3092 (`connectivities-as-types-dace-preparation`: connectivity keys for
+the DaCe bindings). All four are re-implemented on #2899 `71024f84e` (heads: #2907 `1442336e6`,
+#2910 `076df700d`, #2912 `d9b1ecbf1`):
 
 | PR | Branch | What |
 | --- | --- | --- |
-| A: GridTools/gt4py#2899 | `connectivities-as-types-2-dimension-classes` | `feat[next]`: a concrete dimension is a class identified by its qualified name (ADR 0030); `DimensionDefinition` values below the frontend, also in `AxisLiteral`, so nothing is imported from a tag; `codegen_name`; `CartesianAxisIndex` / `AnyCartesianAxisIndex` (both exported from `gtx`) and `Staggered[D: CartesianAxisIndex]`, with `__add__`/`__sub__` restricted to an axis statically and at runtime; `Dimension.at`; dimension classes equal by definition and pickled as definitions (`synthesize_dimension`); `NamedIndex` and the dimension half of the mypy plugin removed; mypy typing case `cartesian_axis_levels`; `iterator.builtins.ConstList` (still of kind `LOCAL`) replaces the `_CONST_DIM` aliases; offset tag = local dimension tag = provider key in the tree |
+| A: GridTools/gt4py#2899 | `connectivities-as-types-2-dimension-classes` | `feat[next]`: a concrete dimension is a class identified by its qualified name (ADR 0030); `DimensionDefinition` values below the frontend, also in `AxisLiteral`, so nothing is imported from a tag; `codegen_name`; `CartesianAxisIndex` / `AnyCartesianAxisIndex` (both exported from `gtx`) and `Staggered[D: CartesianAxisIndex]`, with `__add__`/`__sub__` restricted to an axis statically and at runtime; `Dimension.at`; dimension classes equal by definition and pickled as definitions (`synthesize_dimension`); `NamedIndex` and the dimension half of the mypy plugin removed; mypy typing case `cartesian_axis_levels`; a private `_ConstListDim` per backend (still of kind `LOCAL`) replaces the `_CONST_DIM` aliases; offset tag = local dimension tag = provider key in the tree |
 | B: GridTools/gt4py#2907 | `connectivities-as-types-3-neighbor-connectivity` | `feat[next]`, additive (`FieldOffset` and string-keyed providers keep working): `NeighborConnectivity[Domain, Codomain]` with the counts on the declaration and its `ConnectivityRef`, by which declarations compare, hash and are fingerprinted; `LocalDimensionIndex`, a shorthand for kind `LOCAL` (which stays); owner and sharers by nesting, `offset_tag`; `check_neighbor_table`, `local_dimension_of`; programs check their tables against the declarations they reference, also through a module (`mesh.V2E`), and tables over one local dimension must agree in structure on every backend; `connectivity_key_over`, DaCe `local_dimension_size`; `NeighborTableType`, `TableTypes` and `ts.ShiftType`; pyright in the typing nox session; ADR 0031 |
 | C: GridTools/gt4py#2910 | `connectivities-as-types-6-class-keyed-providers` | `feat[next]!`: the tree and docs declare connectivities as classes; offset providers keyed by declarations, strict at the user entry points (every string and dimension key rejected), tag-keyed at the IR-level hooks; tables checked against their declarations at every entry point, embedded included, from metadata only, with a thread-safe memo; skip positions over a shared local dimension compared where a program is compiled (`check_shared_skip_positions`); `FieldOffset` removed; `as_offset(dim, field)` restricted to a Cartesian axis; `table_types` replaces `offset_provider_type`; migration script |
 | D: GridTools/gt4py#2912 | `connectivities-as-types-8-typed-positions` | `refactor[next]`: `MultiDimensionIndex[D, *Ls]` (exported from `gtx`; shape checked by `kind`, the owner not); iterator-embedded positions keyed by `DimensionDefinition` and matched on the full definition; `SparseAxis(definition)` replaces `SparseTag`; `connectivity_key_over` takes a dimension or a definition, no longer a tag, and matches tables by definition; ADR 0031 section "Positions in a neighborhood" |
