@@ -3,10 +3,10 @@ title: "Connectivities as types — background: dependent typing for mesh connec
 author: egparedes
 tags: [type-system, type-checking, dependent-types, connectivities, local-dimensions, unstructured, offset-provider, nominal-types, prior-art]
 created: 2026-09-23
-status: draft
+status: final
 ---
 
-> **Appendix** to [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]].
+> **Appendix** to [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]].
 > Background for reviewers: what a connectivity *would* look like in a
 > language with dependent types, and which parts of that picture the
 > Python-level design keeps statically, which it moves to a bind-time check,
@@ -307,7 +307,7 @@ the validated constructor, and nothing is proved.
   relations enumerating it.
 - **A brand per mesh entity (§7).** Nominal identity makes two independently
   declared `Vertex` classes distinct types, statically and at run time. The
-  `(name, kind)` equality of the superseded [[shared/dimensions-as-types|dimensions as types]]
+  `(name, kind)` equality of the superseded [dimensions as types](https://github.com/GridTools/gt4py_knowledge/blob/main/content/archive/dimensions-as-types.md)
   is the unbranded `Fin<g.nV>` of §7: equal names, interchangeable indices.
   Nominal identity is not sufficient to separate two *meshes* that share the
   same declarations, though — see below.

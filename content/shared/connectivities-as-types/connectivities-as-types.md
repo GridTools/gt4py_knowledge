@@ -3,8 +3,8 @@ title: "Connectivities as types: one declaration for offset, local dimension and
 author: egparedes
 tags: [type-system, type-checking, dimensions, local-dimensions, connectivities, offset-provider, unstructured, neighbor-sum, reduction, frontend, foast, gtir, embedded, gtfn, dace, nominal-types, dependent-types, metaclass, serialization, fingerprint, staggering, axis-dimensions, cw-complex, exterior-calculus, domain, dimension-kind, ugrid, sgrid, migration, adr, tech-debt, shared-local-dimensions, implemented]
 created: 2026-09-17
-updated: 2026-12-04
-status: draft
+updated: 2026-12-07
+status: final
 ---
 
 > **TL;DR** A neighbor connectivity in `gt4py.next` is spread over three
@@ -37,12 +37,12 @@ status: draft
 > `connectivities-as-types-8-typed-positions`), with ADR 0030 (dimensions as
 > nominal types) and ADR 0031 (connectivities as types). The *Problem* section
 > and the constraint catalogue in the appendix
-> [[personal/egparedes/connectivities-as-types/connectivities-as-types_research|Tag and name constraints — full catalogue]]
+> [[shared/connectivities-as-types/connectivities-as-types_research|Tag and name constraints — full catalogue]]
 > describe gt4py `main` (`b3c53fa7e`, v1.2.2), the tree the stack is based on.
 > For the type-theoretic background — why the local dimension is owned by the
 > connectivity, and what a Python type can and cannot say about a neighbor
 > table — see
-> [[personal/egparedes/connectivities-as-types/connectivities-as-types_dependent-typing|Background: dependent typing for mesh connectivities]].
+> [[shared/connectivities-as-types/connectivities-as-types_dependent-typing|Background: dependent typing for mesh connectivities]].
 
 > **Relation to existing proposals.** This is the *single-hop base* that
 > [[personal/havogt/dependent-local-dimensions/dependent-local-dimensions|Dependent local dimensions and
@@ -55,8 +55,8 @@ status: draft
 > The remap typing it needs is the `Connectivity[NewD, D0]` rule of
 > [[personal/havogt/dimension-generic-fields/dimension-generic-fields|Generic dimensions and statically
 > typed staggering]], whose Part II also proposed the `Staggered[D]` shape
-> used here. It **supersedes** [[shared/dimensions-as-types|Dimensions as
-> types]]: the dimension design below (ADR 0030) replaces that note's
+> used here. It **supersedes** [Dimensions as
+> types](https://github.com/GridTools/gt4py_knowledge/blob/main/content/archive/dimensions-as-types.md): the dimension design below (ADR 0030) replaces that note's
 > `(name, kind)` value identity and interning registry with qualified-name identity, and
 > is stated here in full. It overlaps with
 > [[personal/havogt/mesh-and-first-class-halos/mesh-and-first-class-halos|A mesh concept with
@@ -108,7 +108,7 @@ offset tag differs from its local-dimension name raises
 roundtrip backend passes it. GridTools/gt4py#1789 lifted the tag = local-dimension
 requirement only for the *shift* path under gtfn. The transcripts, the
 regression-test coverage and what was read rather than run are in
-[[personal/egparedes/connectivities-as-types/connectivities-as-types_research|the constraints appendix]] §7.
+[[shared/connectivities-as-types/connectivities-as-types_research|the constraints appendix]] §7.
 
 ### The declaration duplicates the type
 
@@ -170,7 +170,7 @@ The declaration keeps what a checker, the IR and the fingerprint can see
 table completes it at each binding ([Binding model](#binding-model)), and the
 value-dependent part becomes a validate-at-the-boundary check whose result is
 reused downstream. The
-[[personal/egparedes/connectivities-as-types/connectivities-as-types_dependent-typing|dependent-typing appendix]]
+[[shared/connectivities-as-types/connectivities-as-types_dependent-typing|dependent-typing appendix]]
 develops this with a worked example and lists what is kept, checked and
 given up. The split is what lets DSL code be written, type-checked and
 compiled before any mesh is loaded, and one compiled program serve many
@@ -372,7 +372,7 @@ embeds its base's full tag, rule 1; a connectivity is *named in the IR* by its
 `offset_tag`, rule 7). Two dimension classes are the same dimension iff their
 `DimensionDefinition`s are equal (rule 8), so the tag is a valid, unique IR string. This is
 the point on which this note supersedes
-[[shared/dimensions-as-types|dimensions as types]] and GridTools/gt4py#2844,
+[dimensions as types](https://github.com/GridTools/gt4py_knowledge/blob/main/content/archive/dimensions-as-types.md) and GridTools/gt4py#2844,
 which chose `(name, kind)` value equality on the *unqualified* name plus an interning
 registry so that the test tree's many independently declared `IDim`s stay
 interchangeable; under it, same-named dimensions from two modules are one dimension.
@@ -386,11 +386,15 @@ stated as rules:
    equal to another one if all its fields are; `dimension_definition(cls)` is the only
    conversion. The class statement is the DSL form of one definition: each declaration
    defines exactly one, and the class adds nothing to it (ADR 0030). `AxisLiteral` stores the definition, and its `value` (the tag) and `kind` are
-   read-only properties of it. Details, and the `Staggered[D]` grammar: [[personal/egparedes/connectivities-as-types/connectivities-as-types_identity|the identity appendix]].
+   read-only properties of it. Details, and the `Staggered[D]` grammar: [[shared/connectivities-as-types/connectivities-as-types_identity|the identity appendix]].
 2. **Dimensions are declared at module level, with a `class` statement.** `<locals>`
    in a qualname is rejected at class creation (for dimensions and connectivities): a
-   tag is the qualified name, which must be unique and lets the class be pickled. A
-   plain call of the metaclass is rejected too, as a guard against accidents. The body
+   tag is the qualified name, which must name one declaration. A plain call of the
+   metaclass is rejected too, as a guard against accidents. A dimension subclasses
+   exactly one of `DimensionIndex` and `CartesianAxisIndex`, which are not dimensions
+   themselves: deriving from another dimension or mixing in another class is a
+   `TypeError`, a base class is rejected where a dimension is expected (a `Domain`
+   over one is a `ValueError`), and `kind` cannot be changed after the declaration. The body
    of a dimension class is empty apart from a docstring and `kind`, since a class
    rebuilt from its definition has nothing else; that of a connectivity holds its `Local`
    and a docstring, since its `ConnectivityRef` is all the toolchain sees.
@@ -399,8 +403,8 @@ stated as rules:
    its `DimensionDefinition`. Loading returns the already loaded class with that definition (a
    `sys.modules` lookup, no import), else a synthesized equal one
    (`common.synthesize_dimension`), so a dimension declared in an interactive
-   `__main__` (REPL, notebook, `python -c`) reaches a compile worker like any other.
-   By-value picklers such as `cloudpickle` cannot rebuild a dimension. A connectivity
+   `__main__` (REPL, notebook, `python -c`) reaches a compile worker like any other,
+   with no special pickler in the process-pool runner. A connectivity
    declaration has no reducer: it pickles by reference, like any class, and the
    toolchain carries its `ConnectivityRef`, pickled by value, instead.
 4. **Fingerprints are the `DimensionDefinition`.** A dimension is deconstructed as its definition
@@ -422,7 +426,7 @@ stated as rules:
    declared [Cartesian axis](#cartesian-axis-dimensions).
 
    Rules 3–6 in full — pickling, the fingerprint deconstructors, the exhaustive
-   mangling test and the `_Staggered` history — are in [[personal/egparedes/connectivities-as-types/connectivities-as-types_identity|the identity appendix]].
+   mangling test and the `_Staggered` history — are in [[shared/connectivities-as-types/connectivities-as-types_identity|the identity appendix]].
 7. **The IR names a connectivity by its `offset_tag`.** That is its local
    dimension's tag when it *owns* the local dimension, i.e. declares it as its
    nested `Local` (`ConnectivityRef.owns_local`): shifts, reductions
@@ -473,8 +477,8 @@ oriented per axis.
 
 That derivation, the alignment convention and its antisymmetry, why extents are
 declared rather than derived, and the per-declaration axis-versus-mesh-location
-decision are in [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]]; its external
-corroboration is in [[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|the conventions appendix]].
+decision are in [[shared/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]]; its external
+corroboration is in [[shared/connectivities-as-types/connectivities-as-types_conventions|the conventions appendix]].
 
 Hence three new classes, all *below* `DimensionIndex`, so that no
 `type[DimensionIndex]` annotation in the tree changes and `LocalDimensionIndex`
@@ -511,7 +515,7 @@ dimension, which `concat_where` needs over `CellDim`/`EdgeDim`. Hand-written
 iterator IR is unchecked.
 The self-type costs two definition-site suppressions, one per checker; P4 of
 [`staggered_probe.py`](staggered_probe.py) pins it down and
-[[personal/egparedes/connectivities-as-types/connectivities-as-types_typing|the typing appendix]] records both diagnostics.
+[[shared/connectivities-as-types/connectivities-as-types_typing|the typing appendix]] records both diagnostics.
 
 `kind` **should shrink.** It carries four jobs today: `LOCAL` marks a neighbor axis;
 `order_dimensions` sorts by `(kind, as_non_staggered(dim).value)`, so it decides
@@ -581,7 +585,7 @@ of [Cartesian axis dimensions](#cartesian-axis-dimensions).
 - **IR, serialization and fingerprints.** The tag is
   `gt4py.next.common.dimensions:Staggered[<base tag>]` (the module where `Staggered`
   is declared) — the one tag that is not a qualified name. Its grammar, pickling
-  and fingerprinting through the base are in [[personal/egparedes/connectivities-as-types/connectivities-as-types_identity|the identity appendix]].
+  and fingerprinting through the base are in [[shared/connectivities-as-types/connectivities-as-types_identity|the identity appendix]].
 - **Backends.** gtfn emits the staggered tag as a C++ alias of its base tag
   (`_add_staggered_aliases`), since its shift primitive can offset along an
   axis but not rename it. DaCe names map variables by the base
@@ -591,7 +595,7 @@ of [Cartesian axis dimensions](#cartesian-axis-dimensions).
 [[personal/havogt/dimension-generic-fields/dimension-generic-fields|Generic dimensions and statically typed staggering]]
 Part II proposed this `Staggered[D]` shape and the root/user split that makes the
 doubly staggered type unrepresentable. What differs here, and the constraint
-reserving `dual` for the full Hodge dual, are in [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]].
+reserving `dual` for the full Hodge dual, are in [[shared/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]].
 
 ### Binding model
 
@@ -701,7 +705,7 @@ tables assign different neighbors to the same domain element. The model:
   itself`. `__init_subclass__` reads it from the class body instead.
 - **`Local` is annotated nowhere**, and an adopted or shared `Local` must be a
   `TypeAlias`. Both are forced by what mypy and pyright accept in an annotation
-  position; [[personal/egparedes/connectivities-as-types/connectivities-as-types_typing|the typing appendix]] has the diagnostics, and
+  position; [[shared/connectivities-as-types/connectivities-as-types_typing|the typing appendix]] has the diagnostics, and
   [`typing_probe.py`](typing_probe.py) the probes.
 - `max_neighbors` / `min_neighbors` are class keywords, like `kind` on a
   dimension, and optional (see Binding model). They are *not* type
@@ -812,10 +816,10 @@ dimension, `as_offset(KDim, field)`.
 
 ## Alternatives considered
 
-Nine alternatives are recorded in [[personal/egparedes/connectivities-as-types/connectivities-as-types_alternatives|the alternatives appendix]],
-two more on the spelling of `Local` in [[personal/egparedes/connectivities-as-types/connectivities-as-types_typing|the typing appendix]] §4, and the
+Nine alternatives are recorded in [[shared/connectivities-as-types/connectivities-as-types_alternatives|the alternatives appendix]],
+two more on the spelling of `Local` in [[shared/connectivities-as-types/connectivities-as-types_typing|the typing appendix]] §4, and the
 six concerning the axis levels and `Staggered[D]` in
-[[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]] §6. The three a reviewer is most likely to
+[[shared/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]] §6. The three a reviewer is most likely to
 raise, with why each loses:
 
 - **Keep every concept and fix only which string wins.** It enforces the tangle
@@ -867,22 +871,22 @@ with the reasoning, so that a later reader does not reopen them.
    [[personal/havogt/closure-variable-resolution|Closure variable resolution]]
    would be its natural home.
 4. **Chain proposals.** Their static encodings need rewriting to `C.Local`
-   ([[personal/egparedes/connectivities-as-types/connectivities-as-types_typing#3-relation-to-localv2e|typing appendix]] §3).
+   ([[shared/connectivities-as-types/connectivities-as-types_typing#3-relation-to-localv2e|typing appendix]] §3).
 5. **Parameterizing the alignment.** A per-axis `stagger=` class keyword would
    remove the one cosmetic cost of choosing which member of a pair to declare. It
    has to be static — it changes the integer correction
    `connectivity_for_cartesian_shift` bakes in, hence the emitted stencil — and it
    would have to be a field of `DimensionDefinition`, hence of the fingerprint, which rule 4 now
    establishes as a pattern rather than an obstacle. See
-   [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]].
+   [[shared/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]].
    Not in this stack.
 6. **`kind`'s other two jobs.** Besides marking a local dimension (`LOCAL` stays,
    ADR 0031), `kind` is a layout sort key and a name for the scan axis — properties
    of the field and of the program, not of the dimension. Every candidate *addition* belongs to the
    grid, the program or the range, so `kind` should shrink rather than grow. The
-   argument is in [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]] §7, and SGRID's
+   argument is in [[shared/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]] §7, and SGRID's
    treatment of the vertical is external evidence for it
-   ([[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions#d-external-evidence-for-open-question-6|conventions appendix]]
+   ([[shared/connectivities-as-types/connectivities-as-types_conventions#d-external-evidence-for-open-question-6|conventions appendix]]
    §4d).
 7. **A cell `degree` on the axis.** Left out because **nothing consumes it** until
    an exterior-calculus surface exists; a static `degree=0|1` is itself perfectly
@@ -894,12 +898,12 @@ with the reasoning, so that a later reader does not reopen them.
    runs the other way — *deriving extents* needs the degree plus the grid's
    wrap-around and halo policy. A degree is *canonical* for
    a mesh location and only *declarational* for an axis, so it belongs on the
-   `LocationIndex` of the next item; see [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]]
-   and [[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|conventions]] §4a.
+   `LocationIndex` of the next item; see [[shared/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]]
+   and [[shared/connectivities-as-types/connectivities-as-types_conventions|conventions]] §4a.
 8. **A `LocationIndex` level for mesh locations.** `V`, `E`, `C` stay direct
    `DimensionIndex` subclasses, so "a primary, non-local dimension" is still not a
    type. UGRID supplies the vocabulary and the degrees
-   ([[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]] §4a). Out of scope here.
+   ([[shared/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]] §4a). Out of scope here.
 9. **The index origin of a bound table.** The stack assumes **0-based** tables and
    says so nowhere: `NeighborTableType` carries no `start_index`, the loader performs
    no rebase, and nothing validates entries against a codomain range. UGRID, by
@@ -910,7 +914,7 @@ with the reasoning, so that a later reader does not reopen them.
    larger change: a codomain is a dimension class and carries no range,
    `check_neighbor_table` receives only a declaration and a table or type, and its
    type-only path (table types in place of tables) has no entries to inspect. That would need a target
-   range supplied at binding time and a value-carrying table ([[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]] §4b).
+   range supplied at binding time and a value-carrying table ([[shared/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]] §4b).
 
 ## Implementation
 
@@ -925,12 +929,12 @@ ranges, the printed-IR round trip and the `cartesian_shift` helper), GridTools/g
 (`connectivities-as-types-1-preparation`: open bounds for named slices), GridTools/gt4py#3088
 (`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`) and
 GridTools/gt4py#3092 (`connectivities-as-types-dace-preparation`: connectivity keys for
-the DaCe bindings). All four are re-implemented on #2899 `8586270da` (heads: #2907 `b9e7c42c3`,
-#2910 `2c78563f8`, #2912 `05b3f7cc6`):
+the DaCe bindings). All four are re-implemented on #2899. This note follows #2899 at `d8cb22a25`
+and the PRs above it at #2907 `cae914251`, #2910 `3a7fc11a2` and #2912 `03f9b7ddc`:
 
 | PR | Branch | What |
 | --- | --- | --- |
-| A: GridTools/gt4py#2899 | `connectivities-as-types-2-dimension-classes` | `feat[next]`: a concrete dimension is a class identified by its qualified name (ADR 0030); `DimensionDefinition` values below the frontend, also in `AxisLiteral`, so nothing is imported from a tag; `codegen_name`; `CartesianAxisIndex` / `AnyCartesianAxisIndex` (both exported from `gtx`) and `Staggered[D: CartesianAxisIndex]`, with `__add__`/`__sub__` restricted to an axis statically and at runtime; `Dimension.at`; dimension classes equal by definition and pickled as definitions (`synthesize_dimension`); `NamedIndex` and the dimension half of the mypy plugin removed; mypy typing case `cartesian_axis_levels`; a private `_ConstListDim` per backend (still of kind `LOCAL`) replaces the `_CONST_DIM` aliases; offset tag = local dimension tag = provider key in the tree |
+| A: GridTools/gt4py#2899 | `connectivities-as-types-2-dimension-classes` | `feat[next]`: a concrete dimension is a class identified by its qualified name (ADR 0030); `DimensionDefinition` values below the frontend, also in `AxisLiteral`, so nothing is imported from a tag; `codegen_name`; `CartesianAxisIndex` / `AnyCartesianAxisIndex` (both exported from `gtx`) and `Staggered[D: CartesianAxisIndex]`, with `__add__`/`__sub__` restricted to an axis statically and at runtime; `Dimension.at`; dimension classes equal by definition and pickled as definitions (`synthesize_dimension`); a dimension subclasses exactly one of `DimensionIndex` and `CartesianAxisIndex`, and its `kind` is fixed at declaration; `NamedIndex` and the dimension half of the mypy plugin removed; mypy typing case `cartesian_axis_levels`; a private `_ConstListDim` per backend (still of kind `LOCAL`) replaces the `_CONST_DIM` aliases; offset tag = local dimension tag = provider key in the tree |
 | B: GridTools/gt4py#2907 | `connectivities-as-types-3-neighbor-connectivity` | `feat[next]`, additive (`FieldOffset` and string-keyed providers keep working): `NeighborConnectivity[Domain, Codomain]` with the counts on the declaration and its `ConnectivityRef`, by which declarations compare, hash and are fingerprinted; `LocalDimensionIndex`, a shorthand for kind `LOCAL` (which stays); owner and sharers by nesting, `offset_tag`; `check_neighbor_table`, `local_dimension_of`; programs check their tables against the declarations they reference, also through a module (`mesh.V2E`), and tables over one local dimension must agree in structure on every backend; `connectivity_key_over`, DaCe `local_dimension_size`; `NeighborTableType`, `TableTypes` and `ts.ShiftType`; pyright in the typing nox session; ADR 0031 |
 | C: GridTools/gt4py#2910 | `connectivities-as-types-6-class-keyed-providers` | `feat[next]!`: the tree and docs declare connectivities as classes; offset providers keyed by declarations, strict at the user entry points (every string and dimension key rejected), tag-keyed at the IR-level hooks; tables checked against their declarations at every entry point, embedded included, from metadata only, with a thread-safe memo; skip positions over a shared local dimension compared where a program is compiled (`check_shared_skip_positions`); `FieldOffset` removed; `as_offset(dim, field)` restricted to a Cartesian axis; `table_types` replaces `offset_provider_type`; migration script |
 | D: GridTools/gt4py#2912 | `connectivities-as-types-8-typed-positions` | `refactor[next]`: `MultiDimensionIndex[D, *Ls]` (exported from `gtx`; shape checked by `kind`, the owner not); iterator-embedded positions keyed by `DimensionDefinition` and matched on the full definition; `SparseAxis(definition)` replaces `SparseTag`; `connectivity_key_over` takes a dimension or a definition, no longer a tag, and matches tables by definition; ADR 0031 section "Positions in a neighborhood" |
@@ -964,36 +968,36 @@ Declaring counts is left to ICON4Py.
 
 ## Appendices
 
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|Cartesian axes, the CW-complex reading and alignment]]:
+- [[shared/connectivities-as-types/connectivities-as-types_staggering|Cartesian axes, the CW-complex reading and alignment]]:
   why an axis has exactly two cell classes and `Dims[...]` is the product complex's
   bit vector; the alignment convention and its antisymmetry; why extents are
   declared; the six axis-level alternatives and the staggering follow-ups.
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types_identity|What type identity costs the IR, pickle and codegen]]:
+- [[shared/connectivities-as-types/connectivities-as-types_identity|What type identity costs the IR, pickle and codegen]]:
   the mechanics behind Identity rules 1 and 3–6 — `DimensionDefinition`,
   pickling as a definition, fingerprinting, the injective codegen mangling and the
   `Staggered[D]` tag grammar.
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types_typing|Decisions made by running mypy and pyright]]:
+- [[shared/connectivities-as-types/connectivities-as-types_typing|Decisions made by running mypy and pyright]]:
   why `Local` is annotated nowhere and must be a `TypeAlias` when shared, what the
   `__add__` self-type costs, and why `Local[C]` and `V2E.Local` cannot be
   reconciled. The two probes are its attachments.
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types_alternatives|Alternatives considered]]:
+- [[shared/connectivities-as-types/connectivities-as-types_alternatives|Alternatives considered]]:
   the alternatives rejected on grounds other than the axis levels.
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types_slides|Slides: a walk-through deck]]:
+- [[shared/connectivities-as-types/connectivities-as-types_slides|Slides: a walk-through deck]]:
   a thirteen-slide summary of this note for the design review, readable as a page and
   renderable with `marp-cli`. It adds no facts and links the section each slide
   compresses.
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types_research|Tag and name constraints — full catalogue]]:
+- [[shared/connectivities-as-types/connectivities-as-types_research|Tag and name constraints — full catalogue]]:
   the five name spaces; the 10 cross-object identity constraints (A1–A10),
   9 name-format constraints (F1–F9) and 7 structural constraints (S1–S7),
   each with `file:line`; per-context tables for embedded, IR, gtfn and DaCe;
   the complete concept inventory (L0–L9); class-hierarchy and name-flow
   diagrams; the two executed experiments.
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types_dependent-typing|Background: dependent typing for mesh connectivities]]:
+- [[shared/connectivities-as-types/connectivities-as-types_dependent-typing|Background: dependent typing for mesh connectivities]]:
   a primer on value-dependent types (Π and Σ types, refinements, evidence,
   local slots vs. incidences) on a small mesh, and a mapping of each concept
   onto this design — what is kept statically, what moves to the bind-time
   check, and what is given up.
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|Alignment with the UGRID and SGRID conventions]]:
+- [[shared/connectivities-as-types/connectivities-as-types_conventions|Alignment with the UGRID and SGRID conventions]]:
   an audit against the two community conventions for mesh topology and grid
   staggering — why UGRID's locations are cell degrees while SGRID's are per-axis
   bit vectors, how SGRID's four `padding` values decode into single absolute

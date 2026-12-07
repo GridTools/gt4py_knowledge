@@ -3,7 +3,7 @@ title: "Connectivities as types — slides"
 author: egparedes
 tags: [type-system, connectivities, local-dimensions, offset-provider, dimensions, staggering, slides]
 created: 2026-10-01
-status: draft
+status: final
 paginate: true
 ---
 

@@ -51,8 +51,8 @@ The goal is a model for mesh-based computations in gt4py that:
 
 The ground rules of the exploration:
 - **The theoretical base** is the dependent-typing reading of connectivities in
-  [[personal/egparedes/connectivities-as-types/connectivities-as-types_dependent-typing|the dependent-typing appendix]]
-  of [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]].
+  [[shared/connectivities-as-types/connectivities-as-types_dependent-typing|the dependent-typing appendix]]
+  of [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]].
   Everything else in that proposal may be kept, changed or discarded.
 - **The other notes in this knowledge base** are sources of ideas, equally
   discardable: dependent local dimensions, generic dimensions, the mesh with halos,
@@ -441,7 +441,7 @@ primitive. This design adds the host-plan layer around existing kernels.
 
 ### Relation to existing notes and the ecosystem
 
-- **Keeps from [[personal/egparedes/connectivities-as-types/connectivities-as-types|connectivities as types]]**:
+- **Keeps from [[shared/connectivities-as-types/connectivities-as-types|connectivities as types]]**:
   nominal dimensions with qualified-name identity, `Staggered[D]`, the split between
   a declaration and its table, the boundary check.
 - **Changes**:
@@ -830,7 +830,7 @@ with explicit reconstructions, without automatically inheriting the identities.
   The directional/component conflict is detailed under [Conflicts](#relation-to-other-notes-and-conflicts).
 - **Unifies** UGRID entity placement and SGRID product staggering through complex
   schemas, using `Staggered[D]` for per-axis classes. This extends the
-  [[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]];
+  [[shared/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]];
   UGRID location alone does not choose primal/dual representation.
 - **Ecosystem**: CF `cell_methods` describes sampling/aggregation independently of
   placement: point samples and area averages may both be face-located. Firedrake/UFL,
@@ -1039,7 +1039,7 @@ These hold whichever direction is chosen.
      explicit communication algorithm or rejection.
    - What remains of `DimensionKind` (layout order, the scan axis) belongs to the
      field and the program, as the
-     [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|connectivities staggering appendix]]
+     [[shared/connectivities-as-types/connectivities-as-types_staggering|connectivities staggering appendix]]
      §7 argues. Its item 6, "Vertical is a role, not a geometry", refers to the
      scan/layout role of an otherwise generic axis. If read as denying physical
      vertical geometry, it conflicts with this note: physical axis, program scan
@@ -1069,7 +1069,7 @@ These hold whichever direction is chosen.
 
 ## Relation to other notes and conflicts
 
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]]
+- [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]]
   provides the L1 base. **Conflicts**:
   - `V2E.Local` (nested, owned) vs `Slot[R, Parent]` (subscripted, ancestry-aware), with
     `Pairs[R]` replacing the owner/sharer rules;
@@ -1114,7 +1114,7 @@ These hold whichever direction is chosen.
   `P(0)=CELL`, `P(1)=EDGE_N`, `P(2)=VERTEX` placement corresponds to dual support
   in our stored-mesh convention; this correspondence does not identify N/T with
   side, or make C/D identities automatic.
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|Staggering appendix]]:
+- [[shared/connectivities-as-types/connectivities-as-types_staggering|Staggering appendix]]:
   **Conflict in §1**: it identifies structured directional edge families with the
   `EDGE_N`/`EDGE_T` component distinction. FD-syntax §3.3 links its directional
   bit vector indirectly to the two edge families of §6.4; §7.1 explicitly defines

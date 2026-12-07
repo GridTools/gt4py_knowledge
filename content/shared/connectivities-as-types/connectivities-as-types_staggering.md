@@ -3,16 +3,16 @@ title: "Connectivities as types — Cartesian axes, the CW-complex reading and a
 author: egparedes
 tags: [type-system, dimensions, staggering, cw-complex, exterior-calculus, domain, dimension-kind, type-checking]
 created: 2026-10-01
-status: draft
+status: final
 ---
 
-> **Appendix** to [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]].
+> **Appendix** to [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]].
 > Background and full derivations for the staggering half of the design: why a
 > Cartesian axis has exactly two cell classes, what the product complex buys over a
 > form degree, why the alignment convention is the user's to pick, why extents are
 > declared rather than derived, and the alternatives and follow-ups that follow from
 > all of it. External corroboration from the UGRID and SGRID conventions is in the
-> [[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]].
+> [[shared/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]].
 
 ## 1. A Cartesian axis is two cell classes
 
@@ -81,7 +81,7 @@ equivalently, it places `D(j)` at `j + 1/2` in `Staggered[D]`'s. Both convention
 appear in production codes — the SGRID convention's four `padding` values
 enumerate both, `low` and `both` placing a cell at `j - 1/2` while `none` and
 `high` place it at `j + 1/2`
-([[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]]
+([[shared/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]]
 §3) — and either is reachable by choosing *which member of the pair to
 declare*. The default puts the partner half a cell *below*; to have it half a cell
 *above* your main field, declare the axis the **partner** lives on and alias your
@@ -210,7 +210,7 @@ per-*pair* fact at every use site, so two modules can disagree about one grid, a
 it duplicates the whole bracketed-tag apparatus (a second derived family, tag
 grammar and codegen escape). Parameterizing the alignment, if it
 is done at all, is one class keyword on the declared axis — see
-[[personal/egparedes/connectivities-as-types/connectivities-as-types#open-questions--follow-ups|Open questions]].
+[[shared/connectivities-as-types/connectivities-as-types#open-questions--follow-ups|Open questions]].
 
 **Declaring both members of a pair** (`class ICell(CartesianAxisIndex, dual_of=IFace,
 offset=+0.5)`). The explicit form, rejected for the reason this note exists: it
@@ -229,7 +229,7 @@ Numbered as in the main note's *Open questions*.
 5. **Parameterizing the alignment.** The ADR 0026 convention is hard-coded, while
    SGRID's `padding` attribute exists precisely because production codes use both
    alignments
-   ([[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]]
+   ([[shared/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]]
    §3). The antisymmetry above makes both conventions reachable by choosing which member of
    the pair to declare, at a cosmetic cost in the derived member's tag; a per-axis
    class keyword (`class X(CartesianAxisIndex, stagger=Align.ABOVE)`) would remove
@@ -277,5 +277,5 @@ Numbered as in the main note's *Open questions*.
    surface lands — but note that a degree is *canonical* for a mesh
    location and only *declarational* for a Cartesian axis, so it belongs on the
    `LocationIndex` of the main note's item 8 rather than here
-   ([[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]]
+   ([[shared/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]]
    §4a).
