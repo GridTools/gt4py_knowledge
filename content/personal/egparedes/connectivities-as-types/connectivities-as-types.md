@@ -919,14 +919,14 @@ shifts lower with the offset's own tag, shift lowering is type-driven so
 module-qualified offsets (`a(mod.V2E)`) work, and a regression matrix
 {shift, `neighbor_sum`} × {tag ≠ variable name, tag ≠ local-dimension name}
 guards it. The rest is a stack of four GridTools/gt4py PRs, each meant to be
-green in CI on its own and based on the previous one, on top of four preparation PRs, in order:
+green in CI on its own and based on the previous one, #2899 on `main`. Four preparation PRs, now squash-merged into `main`, came first, in order:
 GridTools/gt4py#3091 (`connectivities-as-types-0-common-cleanups`: readable infinite
 ranges, the printed-IR round trip and the `cartesian_shift` helper), GridTools/gt4py#3087
 (`connectivities-as-types-1-preparation`: open bounds for named slices), GridTools/gt4py#3088
 (`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`) and
 GridTools/gt4py#3092 (`connectivities-as-types-dace-preparation`: connectivity keys for
-the DaCe bindings). All four are re-implemented on #2899 `3bf99243f` (heads: #2907 `4f0dd78f9`,
-#2910 `24f5563b1`, #2912 `93c86a706`):
+the DaCe bindings). All four are re-implemented on #2899 `8586270da` (heads: #2907 `b9e7c42c3`,
+#2910 `2c78563f8`, #2912 `05b3f7cc6`):
 
 | PR | Branch | What |
 | --- | --- | --- |
