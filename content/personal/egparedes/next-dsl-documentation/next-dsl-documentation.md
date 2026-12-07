@@ -116,7 +116,7 @@ must not be silently folded into this implementation snapshot.
   with the snapshot's `(name, kind)` dimension identity and current string-provider
   model. The note reports an implementation stack; this snapshot does not assert
   those changes are present at its baseline. It supersedes the earlier
-  [[shared/dimensions-as-types|Dimensions as types]] proposal, whose class-based
+  [Dimensions as types](https://github.com/GridTools/gt4py_knowledge/blob/main/content/archive/dimensions-as-types.md) proposal, whose class-based
   declaration syntax is also absent from this snapshot.
 - [[personal/egparedes/mesh-field-design-space/mesh-field-design-space|Meshes, dimensions and fields]]
   explores typed relations over a rank-local mesh, a logical mesh with runtime

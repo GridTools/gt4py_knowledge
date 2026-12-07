@@ -27,7 +27,7 @@ once dimensions are classes, the nested-class form is both simpler and
 statically meaningful.
 
 **`(name, kind)` value equality with an interning registry** (the design of
-[[shared/dimensions-as-types|dimensions as types]] and GridTools/gt4py#2844).
+[dimensions as types](https://github.com/GridTools/gt4py_knowledge/blob/main/content/archive/dimensions-as-types.md) and GridTools/gt4py#2844).
 Keeps independently declared same-named dimensions interchangeable and
 avoids the importability rule. Rejected because it decouples the Python
 type's identity from the IR's, needs a registry plus `copyreg` plus a custom
