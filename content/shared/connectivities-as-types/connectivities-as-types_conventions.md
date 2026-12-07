@@ -3,10 +3,10 @@ title: "Connectivities as types — alignment with the UGRID and SGRID conventio
 author: egparedes
 tags: [type-system, dimensions, local-dimensions, connectivities, unstructured, staggering, cw-complex, domain, ugrid, sgrid, conventions, interop, halos, prior-art]
 created: 2026-10-01
-status: draft
+status: final
 ---
 
-> **Appendix** to [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]].
+> **Appendix** to [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]].
 > An audit of this design against the two established community conventions for
 > describing mesh topology and grid staggering in netCDF/CF data: **UGRID** for
 > unstructured meshes and **SGRID** for structured staggered grids. It records
@@ -64,7 +64,7 @@ models. Use the 2d grid with vertical dimensions instead."
 
 Two standards bodies, working independently, split exactly along the
 product-versus-non-product line that
-[[personal/egparedes/connectivities-as-types/connectivities-as-types#cartesian-axis-dimensions|Cartesian axis dimensions]]
+[[shared/connectivities-as-types/connectivities-as-types#cartesian-axis-dimensions|Cartesian axis dimensions]]
 derives from the CW complex. SGRID **must** distinguish `edge1` from `edge2`
 because a product complex has two edge families per 2D cell; UGRID **cannot**,
 because an unstructured complex does not factor and only the degree survives.
@@ -127,7 +127,7 @@ still adds is that the origin travels with the dimension in one object rather th
 in a separate coordinate variable, and that halo depth is unbounded.
 
 **(ii) `padding: low` is this note's halo remark, standardized.**
-[[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|The staggering appendix]] §3 observes that `Staggered[I](0)` "is the
+[[shared/connectivities-as-types/connectivities-as-types_staggering|The staggering appendix]] §3 observes that `Staggered[I](0)` "is the
 first cell outside the complex — exactly where a halo cell goes". That is `low`: equal length, one extra value stored at
 the low end.
 
@@ -209,7 +209,7 @@ and none of the metric factors — the `⋆` of
 [[personal/egparedes/discretization-independent-fd-syntax|the surface-syntax note]]
 §3.6. The honest claim is narrower than "derivable": with all three orderings
 recorded, the *topological* part `d` becomes computable, while `⋆` remains mesh
-geometry that has to be supplied. [[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|The staggering appendix]] §1
+geometry that has to be supplied. [[shared/connectivities-as-types/connectivities-as-types_staggering|The staggering appendix]] §1
 explains why the Cartesian side needs no orientation data (a product of intervals is
 canonically oriented per axis) and points at ICON's `geofac_div` for the
 unstructured side, where the signs are materialized. UGRID shows the

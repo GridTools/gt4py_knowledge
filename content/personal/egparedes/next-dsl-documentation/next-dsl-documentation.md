@@ -110,7 +110,7 @@ chronology is in the
 These notes have their own baselines and adoption states. Their proposed changes
 must not be silently folded into this implementation snapshot.
 
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]]
+- [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]]
   replaces string-tag `FieldOffset` declarations/provider keys and value-based
   dimension identity with typed declarations and nominal identity. That conflicts
   with the snapshot's `(name, kind)` dimension identity and current string-provider

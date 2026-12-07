@@ -3,10 +3,10 @@ title: "Connectivities as types — what type identity costs the IR, pickle and 
 author: egparedes
 tags: [type-system, dimensions, nominal-types, serialization, fingerprint, metaclass, tech-debt]
 created: 2026-10-01
-status: draft
+status: final
 ---
 
-> **Appendix** to [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]].
+> **Appendix** to [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]].
 > The mechanics behind rules 1 and 3-6 of *Identity is the qualified Python name*:
 > reconstruction by import, the one `copyreg` hook, fingerprinting, the injective
 > codegen mangling, and the `Staggered[D]` tag grammar.
@@ -50,8 +50,8 @@ status: draft
 6. **Staggering is part of the dimension change.** The `_Staggered` name
    prefix needs the name→class lookup that type identity removes, so
    `Staggered[D]` is a real class and part of ADR 0029 (PR A), together with
-   the [[personal/egparedes/connectivities-as-types/connectivities-as-types#cartesian-axis-dimensions|Cartesian axis dimensions]] its parameter is bounded on; see
-   [[personal/egparedes/connectivities-as-types/connectivities-as-types#staggeredd|`Staggered[D]`]].
+   the [[shared/connectivities-as-types/connectivities-as-types#cartesian-axis-dimensions|Cartesian axis dimensions]] its parameter is bounded on; see
+   [[shared/connectivities-as-types/connectivities-as-types#staggeredd|`Staggered[D]`]].
 
 ## The `Staggered[D]` tag
 

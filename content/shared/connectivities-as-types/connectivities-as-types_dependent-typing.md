@@ -3,10 +3,10 @@ title: "Connectivities as types — background: dependent typing for mesh connec
 author: egparedes
 tags: [type-system, type-checking, dependent-types, connectivities, local-dimensions, unstructured, offset-provider, nominal-types, prior-art]
 created: 2026-09-23
-status: draft
+status: final
 ---
 
-> **Appendix** to [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]].
+> **Appendix** to [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]].
 > Background for reviewers: what a connectivity *would* look like in a
 > language with dependent types, and which parts of that picture the
 > Python-level design keeps statically, which it moves to a bind-time check,

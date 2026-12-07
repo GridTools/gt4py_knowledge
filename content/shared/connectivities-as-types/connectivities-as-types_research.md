@@ -3,10 +3,10 @@ title: "Tag and name constraints for FieldOffset, Dimension and offset providers
 author: egparedes
 tags: [type-system, dimensions, local-dimensions, connectivities, offset-provider, unstructured, embedded, gtir, gtfn, dace, tech-debt]
 created: 2026-09-17
-status: draft
+status: final
 ---
 
-> **Appendix** to [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]].
+> **Appendix** to [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]].
 > A descriptive catalogue of the *string-identity* assumptions connecting
 > `FieldOffset` tags, `Dimension` names and `offset_provider` keys in
 > `gt4py.next`, across the embedded, IR and backend contexts. It documents the

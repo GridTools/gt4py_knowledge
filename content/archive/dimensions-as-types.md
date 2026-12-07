@@ -5,11 +5,11 @@ author: havogt
 tags: [type-system, dimensions, type-checking, mypy, mypy-plugin, pyright, nominal-types, metaclass, migration, serialization, frontend, foast, extension-point]
 created: 2026-08-05
 status: retired
-superseded_by: personal/egparedes/connectivities-as-types/connectivities-as-types
+superseded_by: shared/connectivities-as-types/connectivities-as-types
 ---
 
 > **Superseded** by
-> [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]]
+> [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]]
 > (gt4py ADR 0028, GridTools/gt4py#2899), which makes a dimension a class with
 > *type* identity (its qualified name) instead of the `(name, kind)` value
 > identity and interning registry proposed here.
