@@ -44,8 +44,10 @@ Three things are missing today:
 
 The full comparison is in the
 [[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_purepy-compatibility|compatibility appendix]].
-It used PurePy v0.27.9 and the snapshot's rules for gt4py at `f3b3ab28`; no
-gt4py behaviour was probed. The points this plan depends on:
+It used PurePy v0.27.9 and the snapshot's rules for gt4py at `f3b3ab28`. The
+gt4py statements were then probed on embedded execution and `itir_python`; the
+[[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_probes|probe record]]
+lists what was confirmed and corrected, and the points below reflect it:
 
 - **PurePy guarantees.** Every valid PurePy program is valid Python with the
   same runtime behaviour, and is well typed under mypy. gt4py makes neither
@@ -61,11 +63,18 @@ gt4py behaviour was probed. The points this plan depends on:
     `x: T`, which gt4py cannot parse.
   - Integer literals: with `x: int` (`int64` in gt4py), `x + 1` is rejected
     because `1` is typed `int32`.
-  - Core functions cannot call each other: PurePy forbids decorators, gt4py
-    only calls decorated operators.
-  - A scalar function cannot be applied to fields outside a scan body.
-- **Silent differences inside the core.** Integer overflow, `//` and `%` on
-  negative operands, division by zero, and floating-point reordering.
+    The same happens when a Python `3` is passed for an `int` parameter on
+    `itir_python`.
+  - Core functions cannot call each other reliably: PurePy forbids decorators.
+    gt4py's frontend accepts an undecorated callee and embedded execution runs
+    it, but lowering for `itir_python` crashes.
+  - A scalar function cannot be applied to fields inside a field operator.
+    Called from Python, embedded execution lifts it by accident and
+    `itir_python` crashes.
+- **Silent differences inside the core.** Integer overflow wraps, integer `/`
+  truncates toward zero, integer `//` by zero gives `0`, and floating-point
+  operations may be reordered. `//` and `%` on negative operands matched Python
+  on the two probed paths; gtfn is untested.
 
 ## Proposal
 
@@ -103,9 +112,9 @@ implements it.
 |---|---|---|
 | E1 | `and` / `or` on scalar `bool` | The core gets Boolean connectives |
 | E2 | Bare declaration `x: T` followed by one assignment per path, with definite-assignment checking | Branches can produce values; SSA rebinding stays legal outside the core |
-| E3 | Integer and float literals take the dtype their context requires | `x + 1` is valid for any integer or float `x` |
-| E4 | Plain functions that pass the `core` check are valid callees | Core functions compose without decorators |
-| E5 | Elementwise lifting of `core` functions over fields | The core is usable in field operators, not only scan bodies |
+| E3 | Integer and float literals, and Python numbers passed as arguments, take the dtype their context requires | `x + 1` is valid for any integer or float `x`; `f(3)` is valid for an `int` parameter |
+| E4 | Plain functions that pass the `core` check are valid callees on every execution path | Core functions compose without decorators; today only the frontend and embedded execution accept them |
+| E5 | Elementwise lifting of `core` functions over fields, identical on every execution path | The core is usable in field operators, not only scan bodies; today embedded execution lifts by accident |
 | E6 | A written rule for each numerical edge case: either Python's behaviour, or "undefined" in PurePy's sense | The core has one meaning everywhere |
 
 PurePy's `int <: float` rule is deliberately left out of the core: mixed
@@ -290,8 +299,11 @@ Decisions needed (phase 0 unless noted):
    forbids reordering and fused multiply-add in core code, at a performance
    cost. The alternative is to compare values within a tolerance and weaken the
    claim of exact agreement.
-4. **Integer overflow and division by zero (E6).** Proposed: undefined in the
-   core, since `int` is unbounded in PurePy and 64-bit in gt4py.
+4. **Integer overflow, integer division and division by zero (E6).** Proposed:
+   overflow and division by zero are undefined in the core, since `int` is
+   unbounded in PurePy and 64-bit in gt4py, and Python raises where gt4py
+   returns `inf`, `nan` or `0`. Integer `/` either becomes a float, as in
+   Python, or is excluded from the core.
 5. **Conflict-register entries that need a team decision** rather than the
    snapshot's interpretation: C2 (default domains of multiple outputs), C5
    (`**`), C6 (`not` on fields), C9 (reduction identities), C14 (numerical
