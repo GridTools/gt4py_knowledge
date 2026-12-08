@@ -21,7 +21,7 @@ def check(tests: list[Test], chapter: pathlib.Path | None) -> list[str]:
         ident = test.rule
         if ident is None:  # the header names a judgement only: find the unnamed rule it stands for
             unnamed = [r.id for r in tab.rules.values() if r.unnamed and r.judgement == test.judgement]
-            if test.expect == "accept" or len(unnamed) != 1:
+            if len(unnamed) != 1:
                 problems.append(f"{test.name}: header names no rule")
                 continue
             ident = unnamed[0]
@@ -60,7 +60,8 @@ def check(tests: list[Test], chapter: pathlib.Path | None) -> list[str]:
             problems.append(f"rule '{rule.id}' has no accepting test")
         if "reject" in rule.tests and not rejecting.get(rule.id):
             problems.append(f"rule '{rule.id}' has no rejecting test")
-        if rule.origin == "core" and "reject" in rule.tests and not purepy_accepts.get(rule.id):
+        restricts = rule.origin == "core" and not rule.purepy_rejects
+        if restricts and "reject" in rule.tests and not purepy_accepts.get(rule.id):
             problems.append(f"core restriction '{rule.id}' has no test that PurePy accepts")
     for ident, entry in tab.syntax.items():
         if not rejecting.get(ident):

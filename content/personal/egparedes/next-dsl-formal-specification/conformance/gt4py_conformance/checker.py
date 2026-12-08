@@ -410,7 +410,7 @@ class _Typing:
             if a.id in self.classes:
                 return ("class", a.id)
             if a.id in self.all_classes:
-                raise _fail("core-order", a, f"class '{a.id}' is used before its definition")
+                raise _fail("resolve-type", a, f"class '{a.id}' is unbound at this point")
             if a.id in PUREPY_TYPE_NAMES:
                 raise _fail("core-type", a, f"'{a.id}' is not a core type")
             raise _fail("resolve-type", a, f"'{a.id}' is not a type")
@@ -583,10 +583,12 @@ class _Typing:
         if entry is not None:
             return entry[0]
         where = f"no overload of '{op}' at operand types {show(lt)} and {show(rt)}"
-        if lt in NUMERIC and rt in NUMERIC:
+        if lt in NUMERIC and rt in NUMERIC and lt != rt:
             raise _fail("core-no-promotion", e, where + "; the core does not mix int and float")
         if op in ("==", "!=") and lt == rt == "bool":
             raise _fail("bool-equality", e, where)
+        if op == "%" and lt == rt == "float":
+            raise _fail("float-modulo", e, where)
         equality_or_concat = op in ("==", "!=", "+")
         if equality_or_concat and not isinstance(lt, str) and not isinstance(rt, str) and lt[0] == rt[0]:
             raise _fail("core-scalar-operands", e, where)
@@ -635,8 +637,10 @@ class _Typing:
             return returns
         if name in self.classes:
             return self.construct(e, name, env)
-        if name in self.all_functions or name in self.all_classes:
-            raise _fail("core-order", e, f"'{name}' is used before its definition, or recursively")
+        if name in self.all_classes:
+            raise _fail("var", e, f"class '{name}' is unbound at this point")
+        if name in self.all_functions:
+            raise _fail("core-order", e, f"'{name}' is called before its definition, or recursively")
         if name == "print":
             raise _fail("print", e, "print as an expression")
         if name == "round":

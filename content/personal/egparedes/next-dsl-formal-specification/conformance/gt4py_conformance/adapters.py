@@ -131,11 +131,30 @@ class PurePyAdapter(Adapter):
     def available(self) -> str | None:
         if not self.command:
             return "no purepy command (pass --purepy)"
-        version = _run([self.command, "--version"])
         pinned = tables.load().meta["purepy"]
-        if pinned not in version.stdout + version.stderr:
-            return f"'{self.command}' is not PurePy {pinned}"
+        version = self.version()
+        if version is not None and version != pinned:
+            return f"'{self.command}' is PurePy {version}, the specification pins {pinned}"
         return None
+
+    def version(self) -> str | None:
+        """The version of the installed distribution, or None when it cannot be found.
+
+        The command has no ``--version`` option, so the interpreter named in its
+        first line is asked for the version of the ``purepy`` distribution.
+        """
+        try:
+            first = pathlib.Path(self.command).read_text().splitlines()[0]  # type: ignore[arg-type]
+        except (OSError, UnicodeDecodeError, IndexError):
+            return None
+        if not first.startswith("#!"):
+            return None
+        query = "import importlib.metadata as m; print(m.version('purepy'))"
+        try:
+            process = _run([*first[2:].split(), "-c", query])
+        except OSError:
+            return None
+        return process.stdout.strip() if process.returncode == 0 else None
 
     def one(self, test: Test, expected_output: dict[str, str]) -> Outcome:
         return _isolated(test, lambda path: self.judge(test, path, expected_output))

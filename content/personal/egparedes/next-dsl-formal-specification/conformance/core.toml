@@ -82,7 +82,7 @@ status = "current"
 id = "var"
 judgement = "synth"
 origin = "purepy"
-text = "A name has the type of its binding. A local must be definitely assigned and in scope; a module-level constant must be bound earlier in the module."
+text = "A name has the type of its binding. A local must be definitely assigned and in scope; a module-level constant or dataclass must be bound earlier in the module."
 tests = ["accept", "reject"]
 
 [[rule]]
@@ -243,7 +243,7 @@ tests = ["reject"]
 id = "resolve-type"
 judgement = "resolve-type"
 origin = "purepy"
-text = "An annotation denotes `bool`, `int`, `float`, `tuple[T1, ..., Tn]` with n >= 1, or a dataclass defined earlier. Any other name is not a type."
+text = "An annotation denotes `bool`, `int`, `float`, `tuple[T1, ..., Tn]` with n >= 1, or a dataclass defined earlier in the module. Any other name is not a type."
 tests = ["accept", "reject"]
 unnamed = true  # PurePy reports this judgement without a rule name
 
@@ -292,7 +292,7 @@ id = "core-order"
 judgement = "synth"
 origin = "core"
 verdict = "reject-type"
-text = "A function or dataclass is used only after its definition in the module. Recursion and forward references are therefore ill-formed."
+text = "A function is called only after its definition in the module. Recursion and forward references are therefore ill-formed."
 tests = ["reject"]
 
 [[rule]]
@@ -310,6 +310,7 @@ origin = "core"
 verdict = "reject-type"
 text = "Functions and classes are not values: a function or class name occurs only as the callee of a call, and a callee is always such a name."
 tests = ["reject"]
+purepy_rejects = true  # no core type can hold a function, so PurePy rejects every such program too, by another rule
 
 [[rule]]
 id = "core-scalar-operands"
