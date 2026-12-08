@@ -116,7 +116,7 @@ implements it.
 |---|---|---|
 | E1 | `and` / `or` on scalar `bool` | The core gets Boolean connectives |
 | E2 | Bare declaration `x: T` followed by one assignment per path, with definite-assignment checking | Branches can produce values; SSA rebinding stays legal outside the core |
-| E3 | Integer and float literals, and Python numbers passed as arguments, take the dtype their context requires; without a context an integer literal is `int64` and a float literal is `float64` | `x + 1` is valid for any integer or float `x`; `f(3)` is valid for an `int` parameter |
+| E3 | Integer and float literals, Python numbers passed as arguments, and captured module-level constants take the dtype their context or annotation requires; without a context an integer literal is `int64` and a float literal is `float64` | `x + 1` is valid for any integer or float `x`; `f(3)` is valid for an `int` parameter |
 | E4 | Plain functions that pass the `core` check are valid callees on every execution path | Core functions compose without decorators; today only the frontend and embedded execution accept them |
 | E5 | Elementwise lifting of `core` functions over fields, identical on every execution path | The core is usable in field operators, not only scan bodies; today embedded execution lifts by accident |
 | E6 | A written rule for each numerical edge case: either Python's behaviour, or "undefined" in PurePy's sense | The core has one meaning everywhere |
@@ -139,7 +139,13 @@ team.
   - with no context, `int64` and `float64`, replacing today's
     `int32`-if-it-fits rule;
   - an integer literal outside the range of its target dtype is an error;
-  - an integer literal in a float context is rounded, as in Python;
+  - an integer literal in a float context must be exactly representable
+    (|n| <= 2**53). This replaces an earlier "rounded, as in Python": Python
+    compares an `int` with a `float` exactly, so `2.0**53 < 2**53 + 1` is true
+    in Python and false once the literal is a `float64`;
+  - in the core only, an integer literal becomes a float just as a direct
+    operand of an arithmetic or comparison operator. Bound or returned as a
+    `float`, Python keeps the `int` and prints `1`, not `1.0`;
   - a float literal with an integer operand is rejected.
 - **Integer `/`.** The result is `float64` for every integer operand type, as in
   Python and NumPy. Writing it to an integer field is then a type error, and
@@ -283,6 +289,10 @@ def f(a: Field[Dims[I], float64], b: Field[Dims[I], int64]) -> Field[Dims[I], fl
   function only runs as a scan body, and lifting (E5) is still `proposed`.
 - Known deviations of an implementation live in a per-implementation
   expected-failures list with a reason, not in the test.
+- `core` tests carry a second verdict, `# purepy:`, when PurePy's differs from
+  the core's, because the core rejects some programs that PurePy accepts. The
+  [[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_core|core chapter]]
+  describes the format as implemented.
 
 ### The two suites and their oracles
 
@@ -322,16 +332,18 @@ Adapters planned: plain Python, mypy, the `purepy` reference implementation
 
 ### Phases
 
-Status on 2026-12-08: phase 0 is done for embedded execution, `itir_python`,
-gtfn and PurePy; see the
+Status on 2026-12-08: phase 1 is drafted in the
+[[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_core|core chapter]],
+with the reference checker, 221 tests and five adapters under `conformance/`.
+Phase 0 is done for embedded execution, `itir_python`, gtfn and PurePy; see the
 [[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_probes|probe record]].
 The phase-0 decisions are listed under "Decisions taken"; they await team
-review. Phase 1 can start.
+review.
 
 | Phase | Work | Deliverable | Exit criterion |
 |---|---|---|---|
 | 0. Baseline | Pin a gt4py commit and a PurePy version; diff PurePy v0.27.9 against the current v0.27.12; re-run every snapshot claim this plan relies on as a kept, replayable probe; look for a runnable PurePy implementation; settle the open questions marked "phase 0" | Probe scripts with logs; list of confirmed and corrected claims; decisions recorded | Every `current` claim used by phase 1 is backed by a probe; extension list E1–E6 confirmed or revised |
-| 1. Scalar core, end to end | Grammar, typing and semantics for kind `core` as a difference against PurePy; reference checker for `core`; hand-written tests; runner with the Python, mypy, checker and gt4py-frontend adapters | Core chapter, checker, core tests, runner | Rule coverage holds; checker agrees with every header including attribution; all accepting core tests pass under Python and mypy; every gt4py result is a pass or a listed expected failure |
+| 1. Scalar core, end to end | Grammar, typing and semantics for kind `core` as a difference against PurePy; reference checker for `core`; hand-written tests; runner with the Python, mypy, `purepy`, checker and gt4py-frontend adapters | Core chapter, checker, core tests, runner | Rule coverage holds; checker agrees with every header including attribution; all accepting core tests pass under Python, mypy and `purepy`; the checker accepts nothing from PurePy's suite that PurePy rejects; gt4py accepts every `current` accepted test and no `proposed` one, and every crash is a listed expected failure. gt4py is not asked to reject what the core rejects, and `undefined` tests are only declared |
 | 2. Field operators, pointwise | Dtypes, dimensions, field and product types, promotion, operators and builtins, `where`, `broadcast`, `astype`, binding and control flow, calls into the core (E4), lifting (E5); table generator | Chapters, checker support, D3 tests for `field_operator`, generated table tests | As phase 1 for the new rules; generated and hand-written verdicts agree on every table row |
 | 3. Remapping, reductions, scans, programs | Shifts, connectivities, neighbor reductions, `concat_where` (marked experimental), `scan_operator`, `program`, domains and `out` | Remaining chapters; D3 tests for `scan_operator` and `program` | Rule coverage for all four kinds; every C1–C22 entry has a resolution or an owner |
 | 4. Values | Core value tests run on embedded, `itir_python` and gtfn through adapters; the E6 rules exercised. Optional extension, to be decided then: value tests for pointwise field operations | D4 value tests and backend adapters | Each E6 case has a test per backend, with a pass or a listed expected failure |

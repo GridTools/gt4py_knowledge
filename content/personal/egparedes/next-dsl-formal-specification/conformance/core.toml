@@ -1,0 +1,671 @@
+# Machine-readable source for kind `core` of the gt4py.next DSL specification.
+# Read by the reference checker, the runner, the consistency check and the
+# table generator of the core chapter. Edit here, never in the generated tables.
+
+[meta]
+purepy = "0.27.12"
+gt4py = "f3b3ab28ecfc4de6ef914d6e7bed17a5447fd43f"
+int_bits = 64
+float_exact_int = 9007199254740992  # 2**53: largest n with every |k| <= n exact in float64
+
+# ---------------------------------------------------------------- operators
+# status: "current" = the gt4py baseline frontend types it this way;
+#         "proposed" = needs an extension or decision (see `needs`).
+
+[[binop]]
+ops = ["+", "-", "*", "//"]
+left = "int"
+right = "int"
+result = "int"
+status = "current"
+
+[[binop]]
+ops = ["+", "-", "*", "/", "//"]
+left = "float"
+right = "float"
+result = "float"
+status = "current"
+
+[[binop]]
+ops = ["%"]
+left = "int"
+right = "int"
+result = "int"
+status = "current"
+
+[[binop]]
+ops = ["/"]
+left = "int"
+right = "int"
+result = "float"
+status = "proposed"
+needs = "decision: integer `/` returns float64"
+
+[[binop]]
+ops = ["<", "<=", ">", ">=", "==", "!="]
+left = "int"
+right = "int"
+result = "bool"
+status = "current"
+
+[[binop]]
+ops = ["<", "<=", ">", ">=", "==", "!="]
+left = "float"
+right = "float"
+result = "bool"
+status = "current"
+
+[[unop]]
+ops = ["not"]
+operand = "bool"
+result = "bool"
+status = "current"
+
+[[unop]]
+ops = ["-", "+"]
+operand = "int"
+result = "int"
+status = "current"
+
+[[unop]]
+ops = ["-", "+"]
+operand = "float"
+result = "float"
+status = "current"
+
+# -------------------------------------------------------------------- rules
+# origin "purepy": the PurePy rule of the same name, restricted to core types.
+# origin "core":   a restriction the core adds; PurePy accepts the program.
+# tests: which test polarities the consistency check requires.
+
+[[rule]]
+id = "var"
+judgement = "synth"
+origin = "purepy"
+text = "A name has the type of its binding. A local must be definitely assigned and in scope; a module-level constant or dataclass must be bound earlier in the module."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "binop"
+judgement = "synth"
+origin = "purepy"
+text = "A binary operator or comparison has the result type of its entry in the operator table at the operand types. `**` takes a float base and an integer-literal exponent, or an int base and a non-negative integer-literal exponent, and has the type of the base."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "unop"
+judgement = "synth"
+origin = "purepy"
+text = "A unary operator has the result type of its entry in the operator table."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "and"
+judgement = "synth"
+origin = "purepy"
+text = "`a and b` has type `bool` when both operands have type `bool`. Evaluation is short-circuit."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "or"
+judgement = "synth"
+origin = "purepy"
+text = "`a or b` has type `bool` when both operands have type `bool`. Evaluation is short-circuit."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "cond"
+judgement = "synth"
+origin = "purepy"
+text = "`a if c else b` requires `c` of type `bool` and both branches of the same type, which is the type of the expression. Only the selected branch is evaluated."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "call"
+judgement = "synth"
+origin = "purepy"
+text = "A call `f(e1, ..., en)` of a function defined earlier in the module takes exactly its positional parameters; each argument has the type of its parameter and the call has the return type. Keyword arguments are not allowed."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "constr"
+judgement = "synth"
+origin = "purepy"
+text = "A constructor call `C(...)` of a dataclass defined earlier gives each field exactly once, positionally in field order or by keyword, at the type of the field."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "attr-object"
+judgement = "synth"
+origin = "purepy"
+text = "`e.x` has the type of field `x` when `e` has a dataclass type with that field."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "tuple"
+judgement = "synth"
+origin = "purepy"
+text = "`(e1, ..., en)` with n >= 1 has type `tuple[T1, ..., Tn]`."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "subscript-tuple"
+judgement = "synth"
+origin = "purepy"
+text = "`e[k]` with `e` of type `tuple[T1, ..., Tn]` and `k` an integer literal, 0 <= k < n, has type T(k+1)."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "subscript-tuple-neg"
+judgement = "synth"
+origin = "purepy"
+text = "`e[-k]` with `e` of type `tuple[T1, ..., Tn]` and `k` an integer literal, 1 <= k <= n, has type T(n-k+1)."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "declare"
+judgement = "stmt"
+origin = "purepy"
+text = "`x: T` declares `x` at type `T` without assigning it."
+tests = ["accept"]
+
+[[rule]]
+id = "assign"
+judgement = "stmt"
+origin = "purepy"
+text = "`x = e` requires `x` declared in scope and not possibly assigned, and `e` of the declared type. Each variable is assigned at most once on every path."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "declare-assign"
+judgement = "stmt"
+origin = "purepy"
+text = "`x: T = e` declares `x` and assigns it; `e` has type `T`."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "return"
+judgement = "stmt"
+origin = "purepy"
+text = "`return e` requires `e` of the declared return type."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "return-none"
+judgement = "stmt"
+origin = "purepy"
+text = "A bare `return` is ill-formed, because no core function returns `None`."
+tests = ["reject"]
+
+[[rule]]
+id = "if"
+judgement = "stmt"
+origin = "purepy"
+text = "`if c: s` requires `c` of type `bool`. A variable assigned in the branch is possibly assigned afterwards."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "if-else"
+judgement = "stmt"
+origin = "purepy"
+text = "`if c: s else: s'` requires `c` of type `bool`. A variable is assigned afterwards when every branch that does not return assigns it. `elif` is a nested `if` in the `else` branch."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "seq"
+judgement = "stmt"
+origin = "purepy"
+text = "Statements are checked in order. A statement after one that always returns is unreachable and ill-formed."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "def-body"
+judgement = "def-check"
+origin = "purepy"
+text = "A function body returns on every path. Parameters and declared locals have pairwise distinct names, counted over the whole body including branches."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "class"
+judgement = "type-def"
+origin = "purepy"
+text = "A `@dataclass` class with one or more annotated fields of core types, no defaults, bases, methods or type parameters, defines a product type. The module imports `dataclass` first."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "module"
+judgement = "module"
+origin = "purepy"
+text = "The names bound at module level (dataclasses, constants and functions) are pairwise distinct."
+tests = ["reject"]
+
+[[rule]]
+id = "resolve-type"
+judgement = "resolve-type"
+origin = "purepy"
+text = "An annotation denotes `bool`, `int`, `float`, `tuple[T1, ..., Tn]` with n >= 1, or a dataclass defined earlier in the module. Any other name is not a type."
+tests = ["accept", "reject"]
+unnamed = true  # PurePy reports this judgement without a rule name
+
+[[rule]]
+id = "synth-other"
+judgement = "synth"
+origin = "purepy"
+text = "Only tuples can be subscripted, and only dataclass values have fields."
+tests = ["reject"]
+unnamed = true
+
+[[rule]]
+id = "core-no-promotion"
+judgement = "synth"
+origin = "core"
+verdict = "reject-type"
+text = "An `int` is never used where a `float` is required, and an operator never mixes `int` and `float` operands. The one exception is the literal rule (`core-literal`)."
+tests = ["reject"]
+
+[[rule]]
+id = "core-literal"
+judgement = "synth"
+origin = "core"
+verdict = "reject-type"
+text = "An integer literal lies in the `int64` range. As a direct operand of an arithmetic or comparison operator whose other operand is a `float`, it denotes the equal `float` and must satisfy |n| <= 2**53."
+tests = ["accept", "reject"]
+
+[[rule]]
+id = "core-pow"
+judgement = "synth"
+origin = "core"
+verdict = "reject-type"
+text = "The exponent of `**` is an integer literal, non-negative when the base is an `int`."
+tests = ["reject"]
+
+[[rule]]
+id = "core-index-literal"
+judgement = "synth"
+origin = "core"
+verdict = "reject-type"
+text = "A tuple index is an integer literal."
+tests = ["reject"]
+
+[[rule]]
+id = "core-order"
+judgement = "synth"
+origin = "core"
+verdict = "reject-type"
+text = "A function is called only after its definition in the module. Recursion and forward references are therefore ill-formed."
+tests = ["reject"]
+
+[[rule]]
+id = "core-type"
+judgement = "resolve-type"
+origin = "core"
+verdict = "reject-type"
+text = "PurePy types outside the core are not types: `None`, `str`, `object`, `list`, `dict`, `range`, `Callable`, `Literal`, `Never`, `Sized`, unions and the empty tuple."
+tests = ["reject"]
+
+[[rule]]
+id = "core-first-order"
+judgement = "synth"
+origin = "core"
+verdict = "reject-type"
+text = "Functions and classes are not values: a function or class name occurs only as the callee of a call, and a callee is always such a name."
+tests = ["reject"]
+no_purepy_accept_test = "no core type can hold a function, so PurePy rejects every such program too, by another rule"
+
+[[rule]]
+id = "core-scalar-operands"
+judgement = "synth"
+origin = "core"
+verdict = "reject-type"
+text = "Operators apply to scalars only; tuples and dataclass values cannot be compared or concatenated."
+tests = ["reject"]
+
+[[rule]]
+id = "core-builtin"
+judgement = "synth"
+origin = "core"
+verdict = "reject-type"
+text = "The PurePy builtins `len` and `range` are not available."
+tests = ["reject"]
+
+[[rule]]
+id = "core-single-module"
+judgement = "module"
+origin = "core"
+verdict = "reject-type"
+text = "A core program is one module: it imports no module other than `dataclasses`."
+tests = ["reject"]
+no_purepy_accept_test = "PurePy accepts such an import only in a program of several modules, which a one-module test cannot hold"
+
+[[rule]]
+id = "core-reserved-name"
+judgement = "module"
+origin = "core"
+verdict = "reject-type"
+text = "A module-level name, parameter or local does not rebind a predefined name: `bool`, `int`, `float`, `tuple`, `dataclass`, `print`, or one of the PurePy builtins `str`, `object`, `list`, `dict`, `len`, `range`, `round`."
+tests = ["reject"]
+
+# ----------------------------------------------- type-level omitted features
+[[rule]]
+id = "bool-equality"
+judgement = "omitted"
+origin = "core"
+verdict = "omitted"
+text = "`==` and `!=` on `bool` operands. Valid PurePy; the gt4py baseline rejects it."
+tests = ["reject"]
+
+[[rule]]
+id = "float-modulo"
+judgement = "omitted"
+origin = "core"
+verdict = "omitted"
+text = "`%` on `float` operands. Valid PurePy; the gt4py baseline rejects it."
+tests = ["reject"]
+
+[[rule]]
+id = "round"
+judgement = "omitted"
+origin = "core"
+verdict = "omitted"
+text = "The builtin `round`. Valid PurePy; gt4py has no equivalent yet."
+tests = ["reject"]
+
+[[rule]]
+id = "attribute-builtin"
+judgement = "omitted"
+origin = "purepy"
+verdict = "omitted"
+text = "Attributes that Python defines on values that are not dataclass instances, such as `x.real`."
+tests = ["reject"]
+
+# ----------------------------------------------------------- syntax catalogue
+# Constructs outside the core grammar. `purepy` is PurePy's verdict for the
+# same construct: where PurePy rejects, the core copies its verdict.
+
+[[syntax]]
+id = "python-syntax"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "Not a syntactically valid Python module."
+
+[[syntax]]
+id = "def-unannotated"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "A parameter or return type without an annotation."
+
+[[syntax]]
+id = "name-keyword"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "The identifiers `_`, `match`, `case` and `type`."
+
+[[syntax]]
+id = "stmt-while"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "`while` loops."
+
+[[syntax]]
+id = "stmt-for"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "`for` loops."
+
+[[syntax]]
+id = "stmt-augassign"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "Augmented assignment such as `x += 1`."
+
+[[syntax]]
+id = "stmt-global"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "`global` and `nonlocal`."
+
+[[syntax]]
+id = "stmt-del"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "`del`."
+
+[[syntax]]
+id = "stmt-mutation"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "Assignment to an attribute or a subscript."
+
+[[syntax]]
+id = "expr-walrus"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "Assignment expressions `(x := e)`."
+
+[[syntax]]
+id = "expr-is"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "`is` and `is not`."
+
+[[syntax]]
+id = "expr-yield"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "`yield`."
+
+[[syntax]]
+id = "import-position"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "An import after another statement, or inside a function."
+
+[[syntax]]
+id = "import-star"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "`from M import *`."
+
+[[syntax]]
+id = "class-empty"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "A dataclass without fields."
+
+[[syntax]]
+id = "stmt-nested-def"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "A function defined inside a function."
+
+[[syntax]]
+id = "stmt-expr"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "An expression statement other than a docstring as the first statement of a function."
+
+[[syntax]]
+id = "expr-lambda"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "`lambda`."
+
+[[syntax]]
+id = "expr-comprehension"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "List and dictionary comprehensions."
+
+[[syntax]]
+id = "expr-list"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "List displays."
+
+[[syntax]]
+id = "expr-dict"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "Dictionary displays."
+
+[[syntax]]
+id = "expr-str"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "String literals outside a docstring."
+
+[[syntax]]
+id = "expr-none"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "The literal `None`."
+
+[[syntax]]
+id = "expr-empty-tuple"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "The empty tuple `()`."
+
+[[syntax]]
+id = "expr-in"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "`in` and `not in`."
+
+[[syntax]]
+id = "module-item"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "A module-level statement other than the dataclass import, a dataclass, an annotated constant, a function definition or a `print(e)` of the test scaffold."
+
+[[syntax]]
+id = "import"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "An import of a PurePy predefined module other than `from dataclasses import dataclass`."
+
+[[syntax]]
+id = "match"
+verdict = "omitted"
+purepy = "accept"
+text = "`match` statements. Valid PurePy; the gt4py baseline rejects them."
+
+[[syntax]]
+id = "assert"
+verdict = "omitted"
+purepy = "accept"
+text = "`assert` statements. Valid PurePy; the gt4py baseline rejects them."
+
+[[syntax]]
+id = "generic"
+verdict = "omitted"
+purepy = "accept"
+text = "Type parameters on functions and classes."
+
+[[syntax]]
+id = "class-extend"
+verdict = "omitted"
+purepy = "accept"
+text = "Dataclass inheritance."
+
+[[syntax]]
+id = "decorator"
+verdict = "omitted"
+purepy = "omitted"
+text = "Decorators on functions."
+
+[[syntax]]
+id = "default-arg"
+verdict = "omitted"
+purepy = "omitted"
+text = "Default parameter values."
+
+[[syntax]]
+id = "param-kind"
+verdict = "omitted"
+purepy = "omitted"
+text = "`*args`, `**kwargs`, keyword-only and positional-only parameters."
+
+[[syntax]]
+id = "print"
+verdict = "omitted"
+purepy = "omitted"
+text = "`print` inside a function, as an expression, or with other than one positional argument."
+
+[[syntax]]
+id = "chained-comparison"
+verdict = "omitted"
+purepy = "omitted"
+text = "Chained comparisons `a < b < c`."
+
+[[syntax]]
+id = "bitwise-operator"
+verdict = "omitted"
+purepy = "omitted"
+text = "`&`, `^`, `~`, `<<`, `>>` and `@`. The operator `|` is in the grammar and has no overload (rule `binop`)."
+
+[[syntax]]
+id = "unpacking-assignment"
+verdict = "omitted"
+purepy = "omitted"
+text = "Unpacking assignment `a, b = t`."
+
+[[syntax]]
+id = "chained-assignment"
+verdict = "omitted"
+purepy = "omitted"
+text = "Chained assignment `a = b = e`."
+
+[[syntax]]
+id = "slicing"
+verdict = "omitted"
+purepy = "omitted"
+text = "Slices."
+
+[[syntax]]
+id = "starred"
+verdict = "omitted"
+purepy = "omitted"
+text = "Starred expressions and argument unpacking."
+
+[[syntax]]
+id = "fstring"
+verdict = "omitted"
+purepy = "omitted"
+text = "f-strings."
+
+[[syntax]]
+id = "literal-kind"
+verdict = "omitted"
+purepy = "omitted"
+text = "Complex, bytes and ellipsis literals."
+
+[[syntax]]
+id = "set"
+verdict = "omitted"
+purepy = "omitted"
+text = "Set displays and comprehensions."
+
+[[syntax]]
+id = "exceptions-effects"
+verdict = "omitted"
+purepy = "omitted"
+text = "`try`, `raise`, `with`, `async` and `await`."
+
+[[syntax]]
+id = "class-form"
+verdict = "omitted"
+purepy = "omitted"
+text = "Classes other than plain `@dataclass` classes at module level: other decorators, field defaults, methods, classes inside functions."
+
+[[syntax]]
+id = "import-library"
+verdict = "omitted"
+purepy = "omitted"
+text = "Imports of standard-library modules PurePy does not predefine, and relative imports."
+
+[[syntax]]
+id = "type-form"
+verdict = "omitted"
+purepy = "omitted"
+text = "String annotations and `tuple[T, ...]`."

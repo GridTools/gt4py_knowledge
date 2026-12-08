@@ -1,0 +1,17 @@
+# Tests on which the gt4py baseline frontend does not do what the specification requires.
+# Format: test name | reason. A listed test that stops failing is reported as an error.
+#
+# Every entry below is a crash: the frontend raises something other than a DSLError
+# for a definition that the specification rejects. A crash is never a rejection.
+attr_unknown_field | AttributeError on an unknown field of a named collection
+attribute_of_float | AttributeError on an attribute of a scalar
+class_inheritance | AttributeError: inherited dataclass fields are not seen
+def_missing_return | AssertionError "Malformed block statement" when a path does not return
+parameter_keyword_only | AttributeError on a keyword-only parameter
+stmt_expression | TypeError on an expression statement
+stmt_global | AttributeError on a `global` statement
+subscript_out_of_range | IndexError on a tuple index out of range
+subscript_negative_out_of_range | IndexError on a negative tuple index out of range
+decorator_on_function | AssertionError when `field_operator` is applied on top of another decorator
+attr_of_scalar | AttributeError on an unknown attribute of a scalar
+attribute_of_tuple | AttributeError on an attribute of a tuple
