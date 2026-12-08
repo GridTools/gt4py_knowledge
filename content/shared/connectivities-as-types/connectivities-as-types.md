@@ -150,12 +150,12 @@ what is one idea — *a mapping between two index spaces, plus a name for it*.
 
 | Concept | Role | Replaces |
 | --- | --- | --- |
-| `DimensionIndex` | a dimension is a subclass, an index along it an instance (ADR 0030); the root — mesh locations, axes and local dimensions are all subclasses, so every `type[DimensionIndex]` annotation at the Python edge keeps its meaning | `Dimension` instances |
+| `Index` | a dimension is a subclass, an index along it an instance (ADR 0030); the root — mesh locations, axes and local dimensions are all subclasses, so every `type[Index]` annotation at the Python edge keeps its meaning | `Dimension` instances |
 | `DimensionDefinition` | an immutable, interned value naming a dimension class (module, qualname, `kind`, whether it is a Cartesian axis, staggered base); what type specifications, the IR and the backends carry instead of the class (see [Identity](#identity-is-the-qualified-python-name)) | `Dimension` instances below the frontend |
-| `DimensionRange` | a range on a dimension, `KDim.at(0, 10)`; a point is an index, `KDim(3)`. `field[KDim(5):KDim(10)]` is slice syntax for a range | `NamedRange` (`NamedIndex` for a point) |
-| `CartesianAxisIndex(AnyCartesianAxisIndex)` | a **declared Cartesian axis**: an index space with integer index arithmetic and exactly one staggered partner (see [Cartesian axis dimensions](#cartesian-axis-dimensions)). `AnyCartesianAxisIndex` is either cell class of such an axis, declared or derived | — (new; today `kind != LOCAL` is the nearest approximation, and it does not separate a Cartesian axis from a mesh location) |
-| `Staggered[D: CartesianAxisIndex]` | the axis's derived partner, at the half-integer positions of `D`; a real class, built once when `D` is declared (see [`Staggered[D]`](#staggeredd)) | the `_Staggered` name prefix |
-| `LocalDimensionIndex(DimensionIndex)` | a local dimension: **owned** (declared nested in, or adopted by, its connectivity), or **owner-less** (optionally with `size=n`, which sets `max_neighbors = min_neighbors = n`); carries the neighbor counts | `Dimension(..., kind=LOCAL)`, `_CONST_DIM` |
+| `IndexRange` | a range on a dimension, `KDim.at(0, 10)`; a point is an index, `KDim(3)`. `field[KDim(5):KDim(10)]` is slice syntax for a range | `DimensionRange`, and `NamedIndex` for a point (#3097 renames them `IndexRange` and `Index`, and #2899 then makes `Index` the root dimension class) |
+| `CartesianIndex(AnyCartesianIndex)` | a **declared Cartesian axis**: an index space with integer index arithmetic and exactly one staggered partner (see [Cartesian axis dimensions](#cartesian-axis-dimensions)). `AnyCartesianIndex` is either cell class of such an axis, declared or derived | — (new; today `kind != LOCAL` is the nearest approximation, and it does not separate a Cartesian axis from a mesh location) |
+| `Staggered[D: CartesianIndex]` | the axis's derived partner, at the half-integer positions of `D`; a real class, built once when `D` is declared (see [`Staggered[D]`](#staggeredd)) | the `_Staggered` name prefix |
+| `LocalDimensionIndex(Index)` | a local dimension: **owned** (declared nested in, or adopted by, its connectivity), or **owner-less** (optionally with `size=n`, which sets `max_neighbors = min_neighbors = n`); carries the neighbor counts | `Dimension(..., kind=LOCAL)`, `_CONST_DIM` |
 | `NeighborConnectivity[Domain, Codomain]` | the **static part of a neighbor table's type**: the shift handle in DSL code and the provider key; contains its `Local`; holds no data and is never instantiated | `FieldOffset`, the `V2EDim` convention |
 | `MultiDimensionIndex[D, *Ls]` | a position in the product of a primary and local dimensions, a tuple of indices; user-facing, nothing in the toolchain requires it | — (new; the iterator-embedded position dicts are keyed by dimension classes, not name strings) |
 
@@ -181,9 +181,9 @@ Nothing is an instance of `V2E`: `NeighborConnectivity` is **not** a
 `Field.premap`/`__call__` accept either a table or a declaration, as they
 accepted a `FieldOffset` (which was not a `Connectivity` either).
 
-`LocalDimensionIndex` subclasses `DimensionIndex` rather than a separate
-root: `Dimension` is `type[DimensionIndex]` and eve validates `type[X]` by
-`issubclass`, so a sibling root would force every `type[DimensionIndex]`
+`LocalDimensionIndex` subclasses `Index` rather than a separate
+root: `Dimension` is `type[Index]` and eve validates `type[X]` by
+`issubclass`, so a sibling root would force every `type[Index]`
 annotation in the tree to widen and then admit local dimensions everywhere
 anyway. The tree tells local dimensions apart by a runtime `kind` check, and
 constructors whose parameter must be a primary dimension
@@ -246,27 +246,27 @@ class DimensionMeta(type):
     def __eq__(cls, other): ...                # equal definitions: same dimension; `I == 5` -> Domain
     def __hash__(cls) -> int: ...              # from the definition
     def __add__(                               # I + 1, K + 0.5; a Cartesian axis only
-        cls: type[AnyCartesianAxisIndex], offset: int | float
+        cls: type[AnyCartesianIndex], offset: int | float
     ) -> Connectivity: ...
 
 
-class DimensionIndex(metaclass=DimensionMeta):
+class Index(metaclass=DimensionMeta):
     value: int                                 # an index along the dimension
 
-type Dimension = type[DimensionIndex]          # PEP 695: `Dimension("I")` is not callable
+type Dimension = type[Index]                   # PEP 695: `Dimension("I")` is not callable
 
 
-class AnyCartesianAxisIndex(DimensionIndex):   # either cell class of a Cartesian axis;
+class AnyCartesianIndex(Index):                # either cell class of a Cartesian axis;
     ...                                        #   only `D ± n` and `as_offset` need it —
     ...                                        #   `D == n` / `D < n` -> Domain stay on every
     ...                                        #   dimension (`concat_where` over CellDim)
 
 
-class CartesianAxisIndex(AnyCartesianAxisIndex):
+class CartesianIndex(AnyCartesianIndex):
     ...                                        # a *declared* axis; `Staggered` takes these
 
 
-class LocalDimensionIndex(DimensionIndex):     # kind is LOCAL; `kind=LOCAL` elsewhere is an error
+class LocalDimensionIndex(Index):              # kind is LOCAL; `kind=LOCAL` elsewhere is an error
     owner: ClassVar[type[NeighborConnectivity] | None]   # None: owner-less; set by the owner
     sharers: ClassVar[tuple[type[NeighborConnectivity], ...]]   # later declarations over it
     max_neighbors: ClassVar[int | None]        # the counts live here, not on the connectivity
@@ -274,12 +274,12 @@ class LocalDimensionIndex(DimensionIndex):     # kind is LOCAL; `kind=LOCAL` els
     def __init_subclass__(cls, *, size: int | None = None): ...   # size: max = min = size
 
 
-class MultiDimensionIndex[D: DimensionIndex, *Ls](tuple[D, *Ls]): ...   # shape checked at runtime
+class MultiDimensionIndex[D: Index, *Ls](tuple[D, *Ls]): ...            # shape checked at runtime
 
 
 # the TYPE_CHECKING form; at runtime each declared axis builds its partner
 # class once, since a PEP 695 alias fails `issubclass` (ADR 0026)
-class Staggered[D: CartesianAxisIndex](AnyCartesianAxisIndex): ...
+class Staggered[D: CartesianIndex](AnyCartesianIndex): ...
 
 Staggered[KDim]                                # KDim's derived partner;
                                                #   Staggered[Staggered[KDim]] is a type error
@@ -297,7 +297,7 @@ class ConnectivityMeta(type):
     def bound_table(cls) -> NeighborTable: ... # the table bound in the current embedded run
 
 
-class NeighborConnectivity[Domain: DimensionIndex, Codomain: DimensionIndex](
+class NeighborConnectivity[Domain: Index, Codomain: Index](
     metaclass=ConnectivityMeta
 ):
     # every subclass declares `Local` (a nested class or a TypeAlias); it is
@@ -310,12 +310,12 @@ def check_neighbor_table(connectivity, table_or_type) -> NeighborTableType: ... 
 
 
 # ── user code ──────────────────────────────────────────────────────────────
-class V(DimensionIndex): ...                   # mesh locations: no index arithmetic and
-class E(DimensionIndex): ...                   #   no staggered partner
-class C(DimensionIndex): ...
-class CE(DimensionIndex): ...                  # flattened (cell, edge-of-cell) pairs
+class V(Index): ...                            # mesh locations: no index arithmetic and
+class E(Index): ...                            #   no staggered partner
+class C(Index): ...
+class CE(Index): ...                           # flattened (cell, edge-of-cell) pairs
 
-class KDim(CartesianAxisIndex): ...            # a Cartesian axis: `KDim + 1`, Staggered[KDim]
+class KDim(CartesianIndex): ...                # a Cartesian axis: `KDim + 1`, Staggered[KDim]
 
 
 class V2E(NeighborConnectivity[V, E], max_neighbors=6, min_neighbors=5):   # counts optional
@@ -380,7 +380,7 @@ stated as rules:
    in a qualname is rejected at class creation (for dimensions and connectivities): a
    tag is the qualified name, which must name one declaration. A plain call of the
    metaclass is rejected too, as a guard against accidents. A dimension subclasses
-   exactly one of `DimensionIndex` and `CartesianAxisIndex`, which are not dimensions
+   exactly one of `Index` and `CartesianIndex`, which are not dimensions
    themselves: deriving from another dimension or mixing in another class is a
    `TypeError`, a base class is rejected where a dimension is expected (a `Domain`
    over one is a `ValueError`), and `kind` cannot be changed after the declaration. The body
@@ -465,15 +465,15 @@ declared rather than derived, and the per-declaration axis-versus-mesh-location
 decision are in [[shared/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]]; its external
 corroboration is in [[shared/connectivities-as-types/connectivities-as-types_conventions|the conventions appendix]].
 
-Hence three new classes, all *below* `DimensionIndex`, so that no
-`type[DimensionIndex]` annotation in the tree changes and `LocalDimensionIndex`
+Hence three new classes, all *below* `Index`, so that no
+`type[Index]` annotation in the tree changes and `LocalDimensionIndex`
 keeps its position:
 
 ```
-DimensionIndex                            # the root; the tree's annotations say this
-├── AnyCartesianAxisIndex                 # a cell class of a Cartesian axis
-│   ├── CartesianAxisIndex                # ← declared; what users subclass
-│   └── Staggered[D: CartesianAxisIndex]  # derived
+Index                                     # the root; the tree's annotations say this
+├── AnyCartesianIndex                     # a cell class of a Cartesian axis
+│   ├── CartesianIndex                    # ← declared; what users subclass
+│   └── Staggered[D: CartesianIndex]      # derived
 ├── LocalDimensionIndex                   # a neighbor index; not an axis
 └── (direct subclasses)                   # mesh locations V/E/C, and index spaces
                                           #   with no geometry (tracer, ensemble)
@@ -481,7 +481,7 @@ DimensionIndex                            # the root; the tree's annotations say
 
 Four checks the tree performs at runtime, or not at all, become static:
 
-| Rejected | Today | With `CartesianAxisIndex` |
+| Rejected | Today | With `CartesianIndex` |
 | --- | --- | --- |
 | `Staggered[Staggered[K]]` | runtime `TypeError` | static, at the bound |
 | `Staggered[V2E.Local]` | runtime `TypeError` | static, at the bound |
@@ -490,9 +490,9 @@ Four checks the tree performs at runtime, or not at all, become static:
 
 The last row is enforced **both** statically and at runtime, as `Staggered[C]` is:
 `DimensionMeta.__add__` and `__sub__` carry the self-type
-`cls: type[AnyCartesianAxisIndex]` and also raise `TypeError` for anything else, and
+`cls: type[AnyCartesianIndex]` and also raise `TypeError` for anything else, and
 FOAST rejects `C + 1` in DSL code with a `DSLError`. `as_offset(dim, field)` is
-restricted the same way, typed `dim: type[AnyCartesianAxisIndex]` so that a
+restricted the same way, typed `dim: type[AnyCartesianIndex]` so that a
 staggered partner is still accepted, raising a `DSLError` in a field operator and a
 `TypeError` in embedded execution (PR C, where `as_offset(dim, field)` lands). Only
 `+`/`-` and `as_offset` are restricted — comparison still builds a `Domain` on any
@@ -540,10 +540,10 @@ of [Cartesian axis dimensions](#cartesian-axis-dimensions).
 - **Runtime representation.** `Staggered[K]` is a real class, built once when
   `K` is declared and kept on it, so `Staggered[K]` always returns the same class
   without a global cache. `Staggered[K]`'s only base is `Staggered`,
-  which derives from `AnyCartesianAxisIndex` — so it is an axis by inheritance and
+  which derives from `AnyCartesianIndex` — so it is an axis by inheritance and
   deliberately *not* a subclass of `K`, so a `Field[Dims[Staggered[K]]]` is
   rejected where a `Field[Dims[K]]` is required; it has `base = K` and `K`'s
-  kind. Staggering anything that is not a declared `CartesianAxisIndex` — a local
+  kind. Staggering anything that is not a declared `CartesianIndex` — a local
   dimension, a mesh location, an already-staggered class — and subclassing a
   staggered class directly are `TypeError`s. A PEP 695 generic cannot serve
   here — it would be a `typing` alias, failing `issubclass` and eve's
@@ -552,12 +552,12 @@ of [Cartesian axis dimensions](#cartesian-axis-dimensions).
   `Field[Dims[Staggered[K]], float]`. `is_staggered`, `flip_staggered` and
   `as_non_staggered` keep their meaning and read `base`.
 - **Doubly staggered dimensions are unrepresentable, statically.** The
-  `TYPE_CHECKING` declaration is `class Staggered[D: CartesianAxisIndex](AnyCartesianAxisIndex)`,
-  and `Staggered[K]` is an `AnyCartesianAxisIndex` but not a `CartesianAxisIndex`, so
+  `TYPE_CHECKING` declaration is `class Staggered[D: CartesianIndex](AnyCartesianIndex)`,
+  and `Staggered[K]` is an `AnyCartesianIndex` but not a `CartesianIndex`, so
   `Staggered[Staggered[K]]` is a `[type-var]` error for both checkers rather
   than only a runtime `TypeError` — as are `Staggered[V2E.Local]` and
-  `Staggered[C]`. Because the extra levels sit below `DimensionIndex`,
-  `Staggered[K]` stays a `DimensionIndex` and no annotation widens; verified in
+  `Staggered[C]`. Because the extra levels sit below `Index`,
+  `Staggered[K]` stays an `Index` and no annotation widens; verified in
   [`staggered_probe.py`](staggered_probe.py). Nothing stronger is claimed. The
   equation `Staggered[Staggered[K]] = K` is semantically right — `Staggered` is
   an involution on the two cell *classes*, a different operation from composing
@@ -707,7 +707,7 @@ tables assign different neighbors to the same domain element. The model:
   over an owner-less axis *other than* a constant list is not part of the stack:
   such a field still needs some bound table over its axis.)
 - `_CONST_DIM` is replaced by a private `_ConstListDim` in each backend that needs
-  one (iterator embedded and the DaCe lowering), a `DimensionIndex` of kind `LOCAL`
+  one (iterator embedded and the DaCe lowering), an `Index` of kind `LOCAL`
   that indexes no table and is never in a provider. (Type inference still
   represents a constant list as `ListType(offset_type=None)`.)
 - `neighbor_sum(..., axis=V2E.Local)` — the local axis stays **explicit**.
@@ -757,7 +757,7 @@ at the strict entry points); the `_Staggered` prefix and its string sniffing
 (replaced by the `Staggered[D]` class and a small `<owner>[<base>]` tag
 grammar); `_CONST_DIM` as a magic name; the separate `value` and `kind` fields of `AxisLiteral`;
 `SparseTag`; `NamedIndex` and the dimension half of the mypy plugin;
-`DimensionIndex(kind=LOCAL)` as a way to declare a local dimension, and the
+`Index(kind=LOCAL)` as a way to declare a local dimension, and the
 `LOCAL` member of `DimensionKind` itself (derived from `LocalDimensionIndex`); and the
 convention that `V2EDim = Dimension("V2E", LOCAL)` must sit next to
 `V2E = FieldOffset("V2E", ...)`; the names `ts.OffsetType` (now
@@ -864,7 +864,7 @@ with the reasoning, so that a later reader does not reopen them.
    `LocationIndex` of the next item; see [[shared/connectivities-as-types/connectivities-as-types_staggering|the staggering appendix]]
    and [[shared/connectivities-as-types/connectivities-as-types_conventions|conventions]] §4a.
 8. **A `LocationIndex` level for mesh locations.** `V`, `E`, `C` stay direct
-   `DimensionIndex` subclasses, so "a primary, non-local dimension" is still not a
+   `Index` subclasses, so "a primary, non-local dimension" is still not a
    type. UGRID supplies the vocabulary and the degrees
    ([[shared/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]] §4a). Out of scope here.
 9. **The index origin of a bound table.** The stack assumes **0-based** tables and
@@ -886,21 +886,24 @@ shifts lower with the offset's own tag, shift lowering is type-driven so
 module-qualified offsets (`a(mod.V2E)`) work, and a regression matrix
 {shift, `neighbor_sum`} × {tag ≠ variable name, tag ≠ local-dimension name}
 guards it. The rest is a stack of four GridTools/gt4py PRs, each meant to be
-green in CI on its own and based on the previous one, #2899 on `main`. Four preparation PRs, now squash-merged into `main`, came first, in order:
+green in CI on its own and based on the previous one, #2899 on GridTools/gt4py#3097
+(`connectivities-as-types-1c-index-names`, open: `NamedIndex` → `Index`, `DimensionRange` →
+`IndexRange`, `FiniteDimensionRange` → `FiniteIndexRange`, `DimensionSlice` → `IndexSlice` and
+`dimension_range()` → `index_range()`), which is on `main`. Four preparation PRs, now squash-merged into `main`, came first, in order:
 GridTools/gt4py#3091 (`connectivities-as-types-0-common-cleanups`: readable infinite
 ranges, the printed-IR round trip and the `cartesian_shift` helper), GridTools/gt4py#3087
 (`connectivities-as-types-1-preparation`: open bounds for named slices), GridTools/gt4py#3088
 (`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`) and
 GridTools/gt4py#3092 (`connectivities-as-types-dace-preparation`: connectivity keys for
-the DaCe bindings). This note follows #2899 at `245edaed5`. #2907 and the PRs above it
+the DaCe bindings). This note follows #3097 at `f00a88798` and #2899 at `983519d68`. #2907 and the PRs above it
 have been re-implemented on #2899 since; their rows below, and the sections on
 connectivities and local dimensions, still describe their earlier design:
 
 | PR | Branch | What |
 | --- | --- | --- |
-| A: GridTools/gt4py#2899 | `connectivities-as-types-2-dimension-classes` | `feat[next]`: a concrete dimension is a class identified by its qualified name (ADR 0030); `DimensionDefinition` values below the frontend, also in `AxisLiteral`, so nothing is imported from a tag; `codegen_name`; `CartesianAxisIndex` / `AnyCartesianAxisIndex` (both exported from `gtx`) and `Staggered[D: CartesianAxisIndex]`, with `__add__`/`__sub__` restricted to an axis statically and at runtime; `Dimension.at`; dimension classes equal by definition and pickled as definitions (`synthesize_dimension`); a dimension subclasses exactly one of `DimensionIndex` and `CartesianAxisIndex`, and its `kind` is fixed at declaration; `NamedIndex` and the dimension half of the mypy plugin removed; mypy typing case `cartesian_axis_levels`; a private `_ConstListDim` per backend (still of kind `LOCAL`) replaces the `_CONST_DIM` aliases; offset tag = local dimension tag = provider key in the tree |
+| A: GridTools/gt4py#2899 | `connectivities-as-types-2-dimension-classes` | `feat[next]`: a concrete dimension is a class identified by its qualified name (ADR 0030); `DimensionDefinition` values below the frontend, also in `AxisLiteral`, so nothing is imported from a tag; `codegen_name`; `CartesianIndex` / `AnyCartesianIndex` (both exported from `gtx`) and `Staggered[D: CartesianIndex]`, with `__add__`/`__sub__` restricted to an axis statically and at runtime; `Dimension.at`; dimension classes equal by definition and pickled as definitions (`synthesize_dimension`); a dimension subclasses exactly one of `Index` and `CartesianIndex`, and its `kind` is fixed at declaration; the point type (`NamedIndex`, `Index` on #3097) and the dimension half of the mypy plugin removed, a point being an instance such as `KDim(3)`; `DimensionIndex` → `Index`, `CartesianAxisIndex` → `CartesianIndex` and `DimensionSelection` → `IndexSelection` after #3097; mypy typing case `cartesian_axis_levels`; a private `_ConstListDim` per backend (still of kind `LOCAL`) replaces the `_CONST_DIM` aliases; offset tag = local dimension tag = provider key in the tree |
 | B: GridTools/gt4py#2907 | `connectivities-as-types-3-neighbor-connectivity` | `feat[next]`: `NeighborConnectivity[Domain, Codomain]`, `LocalDimensionIndex` (and `DimensionKind.LOCAL` removed: a local's `kind` is `None`, localness comes from `common.is_local_dimension`, and `order_dimensions` ranks horizontal/local/vertical explicitly), `check_neighbor_table`, `local_dimension_of`, declaration fingerprinting; usable in the DSL; shared local dimensions, in the declarations and in the backends (`connectivity_key_over`, DaCe `local_dimension_size`); `NeighborTableType` and `ts.ShiftType`; pyright in the typing nox session, with `reportUnnecessaryTypeIgnoreComment: error` so a rejection that stops firing fails the run; ADR 0031 (planned number) |
-| C: GridTools/gt4py#2910 | `connectivities-as-types-6-class-keyed-providers` | `feat[next]!`: the tree and docs declare connectivities as classes; class-keyed offset providers with `check_offset_provider` at every entry point; `FieldOffset` removed; `as_offset(dim, field)` restricted to an `AnyCartesianAxisIndex`; `table_types` replaces `offset_provider_type`; migration script |
+| C: GridTools/gt4py#2910 | `connectivities-as-types-6-class-keyed-providers` | `feat[next]!`: the tree and docs declare connectivities as classes; class-keyed offset providers with `check_offset_provider` at every entry point; `FieldOffset` removed; `as_offset(dim, field)` restricted to an `AnyCartesianIndex`; `table_types` replaces `offset_provider_type`; migration script |
 | D: GridTools/gt4py#2912 | `connectivities-as-types-8-typed-positions` | `refactor[next]`: `MultiDimensionIndex` and typed embedded positions |
 
 `NeighborTableType`,
@@ -915,7 +918,7 @@ adopt their existing local dimensions, so `C2EDim` etc. keep working and
 it cannot decide from the source. At ICON4Py `89b4967` (2026-09-21) the script
 rewrites 4 files (`dimension.py` and 3 stencil modules) and classifies every
 dimension with no undecided cases and no conflicts: `KDim` as a
-`CartesianAxisIndex`, `EdgeDim`/`CellDim`/`VertexDim` as `DimensionIndex`, and all
+`CartesianIndex`, `EdgeDim`/`CellDim`/`VertexDim` as `Index`, and all
 15 `*Dim` locals including `LsqUnkDim` as `LocalDimensionIndex`. It reports 46
 connectivity provider keys, 2 removable Cartesian provider entries, 5
 `isinstance(..., Dimension)` sites in 2 modules, and 6 `DimensionKind.LOCAL` uses
@@ -968,5 +971,5 @@ left to ICON4Py.
 - [`staggered_probe.py`](staggered_probe.py): the mypy / pyright probes behind
   [Cartesian axis dimensions](#cartesian-axis-dimensions) — `Staggered[Staggered[I]]`,
   `Staggered[V2E.Local]` and `Staggered[C]` are `[type-var]` errors, while
-  `Staggered[I]` stays usable where `type[DimensionIndex]` is required and in
+  `Staggered[I]` stays usable where `type[Index]` is required and in
   `Dims[...]`, so no annotation in the tree widens.

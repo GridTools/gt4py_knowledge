@@ -109,10 +109,10 @@ That split is what lets DSL code be written, checked and compiled before any mes
 ## Dimensions: three new classes under one root
 
 ```
-DimensionIndex                            # the root; every annotation says this
-├── AnyCartesianAxisIndex                 # a cell class of a Cartesian axis
-│   ├── CartesianAxisIndex                # ← declared; what users subclass
-│   └── Staggered[D: CartesianAxisIndex]  # derived
+Index                                     # the root; every annotation says this
+├── AnyCartesianIndex                     # a cell class of a Cartesian axis
+│   ├── CartesianIndex                    # ← declared; what users subclass
+│   └── Staggered[D: CartesianIndex]      # derived
 ├── LocalDimensionIndex                   # a neighbor index; not an axis
 └── (direct subclasses)                   # mesh locations V/E/C
 ```
@@ -165,6 +165,7 @@ Of ten cross-object identity constraints: **six dissolve**, three collapse into 
 | PR | Contents |
 | --- | --- |
 | #3091, #3087, #3088, #3092 | preparations (merged), `NamedRange` → `DimensionRange` |
+| #3097 | `NamedIndex` → `Index`, `DimensionRange` → `IndexRange` (open) |
 | A #2899 | dimensions as classes, `DimensionDefinition`, `Staggered[D]`, ADR 0030 |
 | B #2907 | `NeighborConnectivity`, `LocalDimensionIndex`, ADR 0031 (planned) |
 | C #2910 | class-keyed providers, `FieldOffset` removed, migration script |

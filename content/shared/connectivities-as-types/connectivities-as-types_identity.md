@@ -33,7 +33,7 @@ status: final
 4. **Fingerprints are the `DimensionDefinition`.** A dimension is deconstructed as its definition
    only, so a synthesized stand-in fingerprints like the class. The definition has the `kind`, which
    decides a field's layout order and the scan axis, and the axis level
-   (`CartesianAxisIndex` versus `DimensionIndex`), on which index arithmetic depends —
+   (`CartesianIndex` versus `Index`), on which index arithmetic depends —
    so a dimension redefined under the same name with another of either does *not* reuse
    cached stages or artifacts. `Staggered[D]` goes
    through its base and inherits this; its base cannot be flipped in place, since
