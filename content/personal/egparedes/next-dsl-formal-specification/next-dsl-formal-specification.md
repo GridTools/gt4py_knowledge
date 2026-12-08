@@ -334,7 +334,7 @@ Adapters planned: plain Python, mypy, the `purepy` reference implementation
 
 Status on 2026-12-08: phase 1 is drafted in the
 [[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_core|core chapter]],
-with the reference checker, 210 tests and five adapters under `conformance/`.
+with the reference checker, 221 tests and five adapters under `conformance/`.
 Phase 0 is done for embedded execution, `itir_python`, gtfn and PurePy; see the
 [[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_probes|probe record]].
 The phase-0 decisions are listed under "Decisions taken"; they await team

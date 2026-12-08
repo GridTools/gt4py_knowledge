@@ -13,3 +13,5 @@ stmt_global | AttributeError on a `global` statement
 subscript_out_of_range | IndexError on a tuple index out of range
 subscript_negative_out_of_range | IndexError on a negative tuple index out of range
 decorator_on_function | AssertionError when `field_operator` is applied on top of another decorator
+attr_of_scalar | AttributeError on an unknown attribute of a scalar
+attribute_of_tuple | AttributeError on an attribute of a tuple

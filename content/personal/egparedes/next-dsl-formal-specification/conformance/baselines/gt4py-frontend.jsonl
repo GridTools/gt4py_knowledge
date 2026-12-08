@@ -1,0 +1,221 @@
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: logical operators `and`, `or`.", "outcome": "reject", "test": "and_bool"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: logical operators `and`, `or`.", "outcome": "reject", "test": "and_operand_type"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: logical operators `and`, `or`.", "outcome": "reject", "test": "and_short_circuit"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'assert' statement.", "outcome": "reject", "test": "assert_statement"}
+{"detail": "DSLError: Variable declaration without assignment is not allowed.", "outcome": "reject", "test": "assign_after_if"}
+{"outcome": "accept", "test": "assign_declared_in_other_branch"}
+{"detail": "DSLError: Variable declaration without assignment is not allowed.", "outcome": "reject", "test": "assign_in_branches"}
+{"outcome": "accept", "test": "assign_module_level"}
+{"detail": "DSLError: Variable declaration without assignment is not allowed.", "outcome": "reject", "test": "assign_one_branch_returns"}
+{"outcome": "accept", "test": "assign_parameter"}
+{"detail": "DSLError: Variable declaration without assignment is not allowed.", "outcome": "reject", "test": "assign_possibly_assigned"}
+{"outcome": "accept", "test": "assign_twice"}
+{"detail": "DSLError: Variable declaration without assignment is not allowed.", "outcome": "reject", "test": "assign_type"}
+{"outcome": "accept", "test": "assign_undeclared"}
+{"outcome": "accept", "test": "attr_field"}
+{"outcome": "accept", "test": "attr_nested"}
+{"detail": "AttributeError: 'ScalarType' object has no attribute 'foo'", "outcome": "crash", "test": "attr_of_scalar"}
+{"detail": "AttributeError: 'NamedCollectionType' object has no attribute 'z'", "outcome": "crash", "test": "attr_unknown_field"}
+{"detail": "AttributeError: 'ScalarType' object has no attribute 'real'", "outcome": "crash", "test": "attribute_of_float"}
+{"detail": "AttributeError: 'TupleType' object has no attribute 'count'", "outcome": "crash", "test": "attribute_of_tuple"}
+{"outcome": "accept", "test": "binop_arith_float"}
+{"outcome": "accept", "test": "binop_arith_int"}
+{"outcome": "accept", "test": "binop_bitwise_or"}
+{"detail": "DSLError: Unsupported operand type(s) for +: 'bool' and 'bool'.", "outcome": "reject", "test": "binop_bool_operands"}
+{"outcome": "accept", "test": "binop_compare_float"}
+{"outcome": "accept", "test": "binop_compare_int"}
+{"detail": "DSLError: Unsupported operand type(s) for *: 'float64' and 'bool'.", "outcome": "reject", "test": "binop_float_bool"}
+{"outcome": "accept", "test": "binop_floor_div_float_negative"}
+{"outcome": "accept", "test": "binop_floor_mod_negative"}
+{"detail": "DSLError: Comparison operators can only be used between arithmetic types (scalars, fields) or between a dimension and an index type ({builtins.INTEGER_INDEX_BUILTIN}).", "outcome": "reject", "test": "binop_order_bool"}
+{"outcome": "accept", "test": "binop_pow_float"}
+{"outcome": "accept", "test": "binop_pow_float_exponent"}
+{"outcome": "accept", "test": "binop_pow_int"}
+{"detail": "DSLError: Annotated return type does not match deduced return type: annotation is 'float64', got 'int64'.", "outcome": "reject", "test": "binop_true_div_int"}
+{"detail": "DSLError: Could not promote 'int64' and 'float64' to common type in call to '*'.", "outcome": "reject", "test": "binop_true_div_int_used"}
+{"outcome": "accept", "test": "bitwise_and"}
+{"outcome": "accept", "test": "bitwise_invert"}
+{"detail": "DSLError: Comparison operators can only be used between arithmetic types (scalars, fields) or between a dimension and an index type ({builtins.INTEGER_INDEX_BUILTIN}).", "outcome": "reject", "test": "bool_equality"}
+{"detail": "DSLTypeError: Unexpected object 'len' of type '<class 'builtin_function_or_method'>' encountered.", "outcome": "reject", "test": "builtin_len"}
+{"detail": "DSLError: Invalid argument types in call to 'g'. Invalid call to function of type 'FieldOperatorType(definition=FunctionType(pos_only_args=[], pos_or_kw_args={'x': Scalar", "outcome": "reject", "test": "call_argument_type"}
+{"detail": "DSLError: Invalid argument types in call to 'g'. Invalid call to function of type 'FieldOperatorType(definition=FunctionType(pos_only_args=[], pos_or_kw_args={'x': Scalar", "outcome": "reject", "test": "call_arity"}
+{"outcome": "accept", "test": "call_function"}
+{"outcome": "accept", "test": "call_keyword_argument"}
+{"outcome": "accept", "test": "call_no_arguments"}
+{"detail": "DSLError: Variable declaration without assignment is not allowed.", "outcome": "reject", "test": "chained_assignment"}
+{"detail": "DSLError: Comparison chains are not allowed. Please replace 0.0 < x < 1.0 by (0.0 < x) & (x < 1.0)", "outcome": "reject", "test": "chained_comparison"}
+{"detail": "Python raises NameError at definition time", "outcome": "reject", "test": "class_dataclass_not_imported"}
+{"outcome": "accept", "test": "class_duplicate_field"}
+{"detail": "InvalidAnnotationError: Invalid type annotation for parameter 'p': '<class 'gt4py_conformance_case_48.P'>'.", "outcome": "reject", "test": "class_field_default"}
+{"outcome": "accept", "test": "class_fields"}
+{"outcome": "accept", "test": "class_frozen"}
+{"detail": "AttributeError: 'NamedCollectionType' object has no attribute 'x'", "outcome": "crash", "test": "class_inheritance"}
+{"outcome": "accept", "test": "class_printed"}
+{"outcome": "accept", "test": "class_undecorated"}
+{"outcome": "accept", "test": "class_without_fields"}
+{"detail": "DSLError: Constants of type <class 'complex'> are not permitted.", "outcome": "reject", "test": "complex_literal"}
+{"detail": "DSLError: Left and right types are not the same: 'float64' and 'bool'", "outcome": "reject", "test": "cond_branch_types"}
+{"outcome": "accept", "test": "cond_float"}
+{"outcome": "accept", "test": "cond_nested"}
+{"outcome": "accept", "test": "cond_selected_branch_only"}
+{"detail": "DSLError: Condition is of type 'float64', should be of type 'bool'.", "outcome": "reject", "test": "cond_test_type"}
+{"detail": "DSLError: Invalid argument types in call to 'P'. Invalid call to function of type 'ConstructorType(definition=FunctionType(pos_only_args=[], pos_or_kw_args={'x': ScalarTy", "outcome": "reject", "test": "constr_argument_type"}
+{"detail": "DSLError: Invalid argument types in call to 'P'. Invalid call to function of type 'ConstructorType(definition=FunctionType(pos_only_args=[], pos_or_kw_args={'x': ScalarTy", "outcome": "reject", "test": "constr_arity"}
+{"outcome": "accept", "test": "constr_keyword"}
+{"outcome": "accept", "test": "constr_positional"}
+{"detail": "DSLError: Invalid argument types in call to 'P'. Invalid call to function of type 'ConstructorType(definition=FunctionType(pos_only_args=[], pos_or_kw_args={'x': ScalarTy", "outcome": "reject", "test": "constr_unknown_keyword"}
+{"outcome": "accept", "test": "declare_assign_all_types"}
+{"detail": "DSLError: Type inconsistency: expression was deduced to be of type 'bool', instead of the expected type 'float64'.", "outcome": "reject", "test": "declare_assign_type"}
+{"detail": "DSLError: Variable declaration without assignment is not allowed.", "outcome": "reject", "test": "declare_then_assign"}
+{"detail": "AssertionError: ", "outcome": "crash", "test": "decorator_on_function"}
+{"outcome": "accept", "test": "def_all_paths_return"}
+{"outcome": "accept", "test": "def_declared_in_both_branches"}
+{"outcome": "accept", "test": "def_docstring_and_pass"}
+{"outcome": "accept", "test": "def_local_redeclared"}
+{"outcome": "accept", "test": "def_local_shadows_parameter"}
+{"detail": "AssertionError: Malformed block statement: expected a return statement in this context, but none was found. Please submit a bug report.", "outcome": "crash", "test": "def_missing_return"}
+{"detail": "MissingParameterAnnotationError: Parameter 'x' is missing type annotations.", "outcome": "reject", "test": "def_unannotated_parameter"}
+{"outcome": "accept", "test": "def_unannotated_return"}
+{"outcome": "accept", "test": "default_argument"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: list comprehension.", "outcome": "reject", "test": "expr_comprehension"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'ast.Dict'.", "outcome": "reject", "test": "expr_dict"}
+{"detail": "DSLError: Comparison operators can only be used between arithmetic types (scalars, fields) or between a dimension and an index type ({builtins.INTEGER_INDEX_BUILTIN}).", "outcome": "reject", "test": "expr_empty_tuple"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'ast.In'.", "outcome": "reject", "test": "expr_in"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'ast.Is'.", "outcome": "reject", "test": "expr_is"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'lambda' expression.", "outcome": "reject", "test": "expr_lambda"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'ast.List'.", "outcome": "reject", "test": "expr_list"}
+{"detail": "DSLError: Constants of type <class 'NoneType'> are not permitted.", "outcome": "reject", "test": "expr_none"}
+{"detail": "DSLError: Comparison operators can only be used between arithmetic types (scalars, fields) or between a dimension and an index type ({builtins.INTEGER_INDEX_BUILTIN}).", "outcome": "reject", "test": "expr_string"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'ast.NamedExpr'.", "outcome": "reject", "test": "expr_walrus"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'ast.Yield'.", "outcome": "reject", "test": "expr_yield"}
+{"detail": "DSLError: Function must return 'DataType', 'DeferredType', or 'VoidType', got 'FieldOperatorType(definition=FunctionType(pos_only_args=[], pos_or_kw_args={'x': ScalarType", "outcome": "reject", "test": "first_order_function_as_value"}
+{"detail": "DSLError: Type 'float64' can not be used in operator '%', it only accepts 'int'.", "outcome": "reject", "test": "float_modulo"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: f-string.", "outcome": "reject", "test": "fstring"}
+{"detail": "InvalidAnnotationError: Invalid return type annotation: 'T'.", "outcome": "reject", "test": "generic_function"}
+{"outcome": "accept", "test": "if_declarations_in_branches"}
+{"outcome": "accept", "test": "if_elif_else"}
+{"outcome": "accept", "test": "if_else_return"}
+{"detail": "DSLError: Condition for 'if' must be of boolean type, got 'int64' instead.", "outcome": "reject", "test": "if_else_test_type"}
+{"outcome": "accept", "test": "if_nested"}
+{"detail": "DSLError: Condition for 'if' must be of boolean type, got 'float64' instead.", "outcome": "reject", "test": "if_test_type"}
+{"outcome": "accept", "test": "if_then_return"}
+{"outcome": "accept", "test": "import_after_statement"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'ast.Import'.", "outcome": "reject", "test": "import_inside_function"}
+{"outcome": "accept", "test": "import_library"}
+{"detail": "Python raises ModuleNotFoundError at definition time", "outcome": "reject", "test": "import_other_module"}
+{"outcome": "accept", "test": "import_star"}
+{"outcome": "accept", "test": "import_typing"}
+{"detail": "DSLError: Tuples need to be indexed with literal integers, got 'i'.", "outcome": "reject", "test": "index_variable"}
+{"detail": "DSLError: Incompatible datatypes in operator '<': 'float64' and 'int32'.", "outcome": "reject", "test": "literal_compare_float"}
+{"detail": "DSLError: Incompatible datatypes in operator '<': 'float64' and 'int64'.", "outcome": "reject", "test": "literal_exact_limit"}
+{"detail": "DSLError: Could not promote 'float64' and 'int32' to common type in call to '+'.", "outcome": "reject", "test": "literal_float_operand"}
+{"detail": "DSLError: Incompatible datatypes in operator '<': 'float64' and 'int64'.", "outcome": "reject", "test": "literal_inexact_float"}
+{"detail": "DSLError: Constants of type <class 'int'> are not permitted.", "outcome": "reject", "test": "literal_int64_bounds"}
+{"detail": "DSLError: Annotated return type does not match deduced return type: annotation is 'int64', got 'int32'.", "outcome": "reject", "test": "literal_int_only"}
+{"detail": "DSLError: Could not promote 'int64' and 'int32' to common type in call to '+'.", "outcome": "reject", "test": "literal_int_operand"}
+{"detail": "DSLError: Could not promote 'int32' and 'float64' to common type in call to '-'.", "outcome": "reject", "test": "literal_left_operand"}
+{"detail": "DSLError: Could not promote 'float64' and 'int32' to common type in call to '*'.", "outcome": "reject", "test": "literal_negative_operand"}
+{"detail": "DSLError: Constants of type <class 'int'> are not permitted.", "outcome": "reject", "test": "literal_out_of_int64"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'match' statement.", "outcome": "reject", "test": "match_statement"}
+{"outcome": "accept", "test": "module_bare_declaration"}
+{"outcome": "accept", "test": "module_duplicate_function"}
+{"outcome": "accept", "test": "module_function_then_constant"}
+{"outcome": "accept", "test": "module_import_twice"}
+{"outcome": "accept", "test": "module_type_alias"}
+{"outcome": "accept", "test": "name_soft_keyword"}
+{"detail": "DSLError: Unsupported operand type(s) for +: 'tuple[int64, int64]' and 'tuple[int64, int64]'.", "outcome": "reject", "test": "operands_tuple_concatenation"}
+{"detail": "DSLError: Comparison operators can only be used between arithmetic types (scalars, fields) or between a dimension and an index type ({builtins.INTEGER_INDEX_BUILTIN}).", "outcome": "reject", "test": "operands_tuple_equality"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: logical operators `and`, `or`.", "outcome": "reject", "test": "or_and_precedence"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: logical operators `and`, `or`.", "outcome": "reject", "test": "or_bool"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: logical operators `and`, `or`.", "outcome": "reject", "test": "or_operand_type"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: logical operators `and`, `or`.", "outcome": "reject", "test": "or_short_circuit"}
+{"detail": "UndefinedSymbolError: Undeclared symbol 'g'.", "outcome": "reject", "test": "order_forward_reference"}
+{"detail": "UndefinedSymbolError: Undeclared symbol 'f'.", "outcome": "reject", "test": "order_recursion"}
+{"detail": "AttributeError: 'NoneType' object has no attribute '_fields'", "outcome": "crash", "test": "parameter_keyword_only"}
+{"outcome": "accept", "test": "parameter_varargs"}
+{"detail": "DSLError: Annotated return type does not match deduced return type: annotation is 'float64', got 'int64'.", "outcome": "reject", "test": "pow_int_negative_exponent"}
+{"outcome": "accept", "test": "pow_variable_exponent"}
+{"detail": "DSLTypeError: Unexpected object 'print' of type '<class 'builtin_function_or_method'>' encountered.", "outcome": "reject", "test": "print_in_function"}
+{"outcome": "accept", "test": "print_two_arguments"}
+{"detail": "DSLError: Invalid argument types in call to 'g'. Invalid call to function of type 'FieldOperatorType(definition=FunctionType(pos_only_args=[], pos_or_kw_args={'x': Scalar", "outcome": "reject", "test": "promotion_argument"}
+{"detail": "DSLError: Incompatible datatypes in operator '==': 'int64' and 'float64'.", "outcome": "reject", "test": "promotion_compare"}
+{"detail": "DSLError: Left and right types are not the same: 'int64' and 'float64'", "outcome": "reject", "test": "promotion_cond"}
+{"detail": "DSLError: Could not promote 'int64' and 'float64' to common type in call to '+'.", "outcome": "reject", "test": "promotion_float_literal_int_operand"}
+{"detail": "DSLError: Could not promote 'int64' and 'float64' to common type in call to '+'.", "outcome": "reject", "test": "promotion_int_plus_float"}
+{"detail": "DSLError: Type inconsistency: expression was deduced to be of type 'int32', instead of the expected type 'float64'.", "outcome": "reject", "test": "promotion_literal_bound"}
+{"detail": "DSLError: Could not promote 'float64' and 'int32' to common type in call to '+'.", "outcome": "reject", "test": "promotion_literal_expression"}
+{"detail": "DSLError: Annotated return type does not match deduced return type: annotation is 'float64', got 'int64'.", "outcome": "reject", "test": "promotion_return"}
+{"outcome": "accept", "test": "promotion_scaffold_argument"}
+{"detail": "DSLError: Annotated return type does not match deduced return type: annotation is 'tuple[float64, float64]', got 'tuple[int64, float64]'.", "outcome": "reject", "test": "promotion_tuple_component"}
+{"detail": "DSLTypeError: Unexpected object 'ValueError' of type '<class 'type'>' encountered.", "outcome": "reject", "test": "raise_statement"}
+{"outcome": "accept", "test": "reserved_name_constant"}
+{"outcome": "accept", "test": "reserved_name_parameter"}
+{"detail": "DSLError: Must return a value, not None", "outcome": "reject", "test": "return_bare"}
+{"detail": "DSLError: Annotated return type does not match deduced return type: annotation is 'tuple[float64, float64]', got 'tuple[float64, float64, float64]'.", "outcome": "reject", "test": "return_tuple_length"}
+{"detail": "DSLError: Annotated return type does not match deduced return type: annotation is 'float64', got 'bool'.", "outcome": "reject", "test": "return_type"}
+{"outcome": "accept", "test": "return_value"}
+{"detail": "DSLTypeError: Unexpected object 'round' of type '<class 'builtin_function_or_method'>' encountered.", "outcome": "reject", "test": "round_builtin"}
+{"outcome": "accept", "test": "seq_statements"}
+{"outcome": "accept", "test": "seq_unreachable"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'ast.Set'.", "outcome": "reject", "test": "set_display"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'ast.Slice'.", "outcome": "reject", "test": "slicing"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'ast.Starred'.", "outcome": "reject", "test": "starred_argument"}
+{"detail": "DSLError: Can only assign to names.", "outcome": "reject", "test": "stmt_attribute_assignment"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'ast.AugAssign'.", "outcome": "reject", "test": "stmt_augmented_assignment"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'ast.Delete'.", "outcome": "reject", "test": "stmt_del"}
+{"outcome": "accept", "test": "stmt_docstring_not_first"}
+{"detail": "TypeError: 'BlockStmt.stmts' must be <class 'gt4py.next.ffront.field_operator_ast.Stmt'> (got 'x\u141e0 + 1.0' which is a <class 'gt4py.next.ffront.field_operator_ast.BinOp'>).", "outcome": "crash", "test": "stmt_expression"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'for' loop.", "outcome": "reject", "test": "stmt_for"}
+{"detail": "AttributeError: 'str' object has no attribute '_fields'", "outcome": "crash", "test": "stmt_global"}
+{"detail": "MissingParameterAnnotationError: Parameter 'y' is missing type annotations.", "outcome": "reject", "test": "stmt_nested_function"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'while' loop.", "outcome": "reject", "test": "stmt_while"}
+{"outcome": "accept", "test": "subscript_index"}
+{"outcome": "accept", "test": "subscript_last"}
+{"outcome": "accept", "test": "subscript_negative"}
+{"detail": "IndexError: list index out of range", "outcome": "crash", "test": "subscript_negative_out_of_range"}
+{"detail": "DSLError: Could not deduce type of subscript expression.", "outcome": "reject", "test": "subscript_non_tuple"}
+{"detail": "IndexError: list index out of range", "outcome": "crash", "test": "subscript_out_of_range"}
+{"detail": "Python raises SyntaxError at definition time", "outcome": "reject", "test": "syntax_duplicate_parameter"}
+{"detail": "Python raises SyntaxError at definition time", "outcome": "reject", "test": "syntax_invalid_python"}
+{"detail": "UnsupportedPythonFeatureError: Unsupported Python syntax: 'try' statement.", "outcome": "reject", "test": "try_statement"}
+{"outcome": "accept", "test": "tuple_build"}
+{"detail": "DSLError: Annotated return type does not match deduced return type: annotation is 'tuple[float64, float64]', got 'tuple[float64, bool]'.", "outcome": "reject", "test": "tuple_component_type"}
+{"outcome": "accept", "test": "tuple_local"}
+{"outcome": "accept", "test": "tuple_nested"}
+{"outcome": "accept", "test": "tuple_singleton"}
+{"detail": "Python raises NameError at definition time", "outcome": "reject", "test": "type_class_used_before_definition"}
+{"detail": "InvalidAnnotationError: Invalid type annotation for parameter 'e': 'tuple[()]'.", "outcome": "reject", "test": "type_empty_tuple"}
+{"detail": "InvalidAnnotationError: Invalid type annotation for parameter 'xs': 'list[float]'.", "outcome": "reject", "test": "type_list"}
+{"detail": "InvalidAnnotationError: Invalid type annotation for parameter 'n': '<class 'NoneType'>'.", "outcome": "reject", "test": "type_none"}
+{"outcome": "accept", "test": "type_str"}
+{"outcome": "accept", "test": "type_string_annotation"}
+{"detail": "InvalidAnnotationError: Invalid type annotation for parameter 'x': 'float | bool'.", "outcome": "reject", "test": "type_union"}
+{"detail": "Python raises NameError at definition time", "outcome": "reject", "test": "type_unknown_name"}
+{"detail": "InvalidAnnotationError: Invalid type annotation for parameter 't': 'tuple[float, ...]'.", "outcome": "reject", "test": "type_variadic_tuple"}
+{"outcome": "accept", "test": "types_in_signature"}
+{"outcome": "accept", "test": "undefined_floor_div_zero"}
+{"outcome": "accept", "test": "undefined_int_overflow"}
+{"outcome": "accept", "test": "undefined_mod_zero"}
+{"outcome": "accept", "test": "undefined_negate_min"}
+{"outcome": "accept", "test": "undefined_pow_overflow"}
+{"outcome": "accept", "test": "undefined_true_div_zero"}
+{"detail": "DSLError: Incompatible type for unary operator '-': 'bool'.", "outcome": "reject", "test": "unop_minus_bool"}
+{"outcome": "accept", "test": "unop_minus_plus"}
+{"outcome": "accept", "test": "unop_not"}
+{"detail": "DSLError: Incompatible type for unary operator 'not': 'int64'.", "outcome": "reject", "test": "unop_not_int"}
+{"outcome": "accept", "test": "unpacking_assignment"}
+{"detail": "DSLError: Variable declaration without assignment is not allowed.", "outcome": "reject", "test": "var_assigned_in_one_branch"}
+{"detail": "UndefinedSymbolError: Undeclared symbol 'g'.", "outcome": "reject", "test": "var_callee_hidden_by_later_local"}
+{"outcome": "accept", "test": "var_constant"}
+{"detail": "UndefinedSymbolError: Undeclared symbol 'G'.", "outcome": "reject", "test": "var_constant_bound_later"}
+{"detail": "DSLError: Could not promote 'int64' and 'int32' to common type in call to '*'.", "outcome": "reject", "test": "var_constant_int"}
+{"detail": "UndefinedSymbolError: Undeclared symbol 'P'.", "outcome": "reject", "test": "var_constructor_before_definition"}
+{"detail": "UndefinedSymbolError: Undeclared symbol 'y'.", "outcome": "reject", "test": "var_declared_in_branch"}
+{"detail": "DSLError: Variable declaration without assignment is not allowed.", "outcome": "reject", "test": "var_declared_unassigned"}
+{"outcome": "accept", "test": "var_local"}
+{"detail": "UndefinedSymbolError: Undeclared symbol 'G'.", "outcome": "reject", "test": "var_local_declared_later"}
+{"outcome": "accept", "test": "var_local_shadows_function"}
+{"outcome": "accept", "test": "var_param"}
+{"detail": "DSLError: 'float()' only takes literal arguments.", "outcome": "reject", "test": "var_type_name_called"}
+{"detail": "UndefinedSymbolError: Undeclared symbol 'y'.", "outcome": "reject", "test": "var_undefined"}
+{"detail": "UndefinedSymbolError: Undeclared symbol 'g'.", "outcome": "reject", "test": "var_undefined_callee"}

@@ -21,7 +21,7 @@ class Rule:
     text: str
     tests: tuple[str, ...]
     unnamed: bool = False  # PurePy reports the judgement without a rule name
-    purepy_rejects: bool = False  # a core rule whose violations PurePy also rejects
+    no_purepy_accept_test: str = ""  # why a core rule has no test that PurePy accepts
 
 
 @dataclasses.dataclass(frozen=True)
@@ -54,7 +54,7 @@ def load() -> Tables:
             text=row["text"],
             tests=tuple(row["tests"]),
             unnamed=row.get("unnamed", False),
-            purepy_rejects=row.get("purepy_rejects", False),
+            no_purepy_accept_test=row.get("no_purepy_accept_test", ""),
         )
         for row in raw["rule"]
     }

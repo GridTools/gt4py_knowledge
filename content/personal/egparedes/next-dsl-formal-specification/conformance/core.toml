@@ -248,10 +248,10 @@ tests = ["accept", "reject"]
 unnamed = true  # PurePy reports this judgement without a rule name
 
 [[rule]]
-id = "subscript"
+id = "synth-other"
 judgement = "synth"
 origin = "purepy"
-text = "Only tuples can be subscripted."
+text = "Only tuples can be subscripted, and only dataclass values have fields."
 tests = ["reject"]
 unnamed = true
 
@@ -300,7 +300,7 @@ id = "core-type"
 judgement = "resolve-type"
 origin = "core"
 verdict = "reject-type"
-text = "PurePy types outside the core are not types: `None`, `str`, `object`, `list`, `dict`, `Callable`, `Literal`, `Never`, unions and the empty tuple."
+text = "PurePy types outside the core are not types: `None`, `str`, `object`, `list`, `dict`, `range`, `Callable`, `Literal`, `Never`, `Sized`, unions and the empty tuple."
 tests = ["reject"]
 
 [[rule]]
@@ -310,7 +310,7 @@ origin = "core"
 verdict = "reject-type"
 text = "Functions and classes are not values: a function or class name occurs only as the callee of a call, and a callee is always such a name."
 tests = ["reject"]
-purepy_rejects = true  # no core type can hold a function, so PurePy rejects every such program too, by another rule
+no_purepy_accept_test = "no core type can hold a function, so PurePy rejects every such program too, by another rule"
 
 [[rule]]
 id = "core-scalar-operands"
@@ -327,6 +327,15 @@ origin = "core"
 verdict = "reject-type"
 text = "The PurePy builtins `len` and `range` are not available."
 tests = ["reject"]
+
+[[rule]]
+id = "core-single-module"
+judgement = "module"
+origin = "core"
+verdict = "reject-type"
+text = "A core program is one module: it imports no module other than `dataclasses`."
+tests = ["reject"]
+no_purepy_accept_test = "PurePy accepts such an import only in a program of several modules, which a one-module test cannot hold"
 
 [[rule]]
 id = "core-reserved-name"
@@ -366,7 +375,7 @@ id = "attribute-builtin"
 judgement = "omitted"
 origin = "purepy"
 verdict = "omitted"
-text = "Attributes of values that are not dataclass instances, such as `x.real`."
+text = "Attributes that Python defines on values that are not dataclass instances, such as `x.real`."
 tests = ["reject"]
 
 # ----------------------------------------------------------- syntax catalogue
@@ -450,6 +459,18 @@ id = "import-position"
 verdict = "reject-syntax"
 purepy = "reject-syntax"
 text = "An import after another statement, or inside a function."
+
+[[syntax]]
+id = "import-star"
+verdict = "reject-syntax"
+purepy = "reject-syntax"
+text = "`from M import *`."
+
+[[syntax]]
+id = "class-empty"
+verdict = "reject-syntax"
+purepy = "accept"
+text = "A dataclass without fields."
 
 [[syntax]]
 id = "stmt-nested-def"
@@ -581,7 +602,7 @@ text = "Chained comparisons `a < b < c`."
 id = "bitwise-operator"
 verdict = "omitted"
 purepy = "omitted"
-text = "`&`, `|`, `^`, `~`, `<<`, `>>` and `@`."
+text = "`&`, `^`, `~`, `<<`, `>>` and `@`. The operator `|` is in the grammar and has no overload (rule `binop`)."
 
 [[syntax]]
 id = "unpacking-assignment"
@@ -641,7 +662,7 @@ text = "Classes other than plain `@dataclass` classes at module level: other dec
 id = "import-library"
 verdict = "omitted"
 purepy = "omitted"
-text = "Imports of modules PurePy does not predefine, and import forms with `as`, several names or relative paths."
+text = "Imports of standard-library modules PurePy does not predefine, and relative imports."
 
 [[syntax]]
 id = "type-form"

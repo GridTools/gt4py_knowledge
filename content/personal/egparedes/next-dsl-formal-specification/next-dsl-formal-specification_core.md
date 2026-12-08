@@ -35,8 +35,12 @@ Three properties tie the core to PurePy. The test suite checks all three.
 1. **Soundness.** Every well-formed core module is a well-formed PurePy program
    and a mypy-clean Python program. Where its execution is defined (section 4),
    Python, PurePy and gt4py give the same result.
-2. **Shared rejections.** Where PurePy rejects a program, the core rejects it
-   with the same verdict, and for an ill-formed program with the same rule.
+2. **Shared rejections.** The rules of section 3.5 and the constructs of
+   annexes 5.1 and 5.3 are PurePy's: a module rejected through one of them is
+   rejected by PurePy. For a module with a single defect the verdict is
+   PurePy's, and for an ill-formed one the rule is too. A module with several
+   defects can get different verdicts, because the two checkers need not meet
+   the defects in the same order.
 3. **Restrictions.** Where PurePy accepts a program and the core does not, the
    verdict is `omitted` if a gt4py extension could admit the construct later,
    and `reject-syntax` or `reject-type` otherwise, depending on whether the
@@ -174,6 +178,8 @@ Inside a function, the rules are PurePy's:
   declared, in scope and not possibly assigned.
 - A variable is read only where it is definitely assigned.
 - A variable declared inside a branch is in scope only in that branch.
+- A local is local in the whole function, as in Python: before its
+  declaration the name is unbound, even if the module binds the same name.
 - Every path through a function ends in a `return`, and nothing follows a
   statement that always returns.
 
@@ -213,7 +219,7 @@ PurePy, attributed to the same rule.
 | `class` | type-def | A `@dataclass` class with one or more annotated fields of core types, no defaults, bases, methods or type parameters, defines a product type. The module imports `dataclass` first. |
 | `module` | module | The names bound at module level (dataclasses, constants and functions) are pairwise distinct. |
 | `resolve-type` (unnamed in PurePy) | resolve-type | An annotation denotes `bool`, `int`, `float`, `tuple[T1, ..., Tn]` with n >= 1, or a dataclass defined earlier in the module. Any other name is not a type. |
-| `subscript` (unnamed in PurePy) | synth | Only tuples can be subscripted. |
+| `synth-other` (unnamed in PurePy) | synth | Only tuples can be subscripted, and only dataclass values have fields. |
 <!-- /generated -->
 
 ### 3.6 Rules the core adds
@@ -229,10 +235,11 @@ whose violations PurePy also rejects by other rules.
 | `core-pow` | synth | The exponent of `**` is an integer literal, non-negative when the base is an `int`. |
 | `core-index-literal` | synth | A tuple index is an integer literal. |
 | `core-order` | synth | A function is called only after its definition in the module. Recursion and forward references are therefore ill-formed. |
-| `core-type` | resolve-type | PurePy types outside the core are not types: `None`, `str`, `object`, `list`, `dict`, `Callable`, `Literal`, `Never`, unions and the empty tuple. |
+| `core-type` | resolve-type | PurePy types outside the core are not types: `None`, `str`, `object`, `list`, `dict`, `range`, `Callable`, `Literal`, `Never`, `Sized`, unions and the empty tuple. |
 | `core-first-order` | synth | Functions and classes are not values: a function or class name occurs only as the callee of a call, and a callee is always such a name. |
 | `core-scalar-operands` | synth | Operators apply to scalars only; tuples and dataclass values cannot be compared or concatenated. |
 | `core-builtin` | synth | The PurePy builtins `len` and `range` are not available. |
+| `core-single-module` | module | A core program is one module: it imports no module other than `dataclasses`. |
 | `core-reserved-name` | module | A module-level name, parameter or local does not rebind a predefined name: `bool`, `int`, `float`, `tuple`, `dataclass`, `print`, or one of the PurePy builtins `str`, `object`, `list`, `dict`, `len`, `range`, `round`. |
 <!-- /generated -->
 
@@ -290,6 +297,7 @@ by tests and by the checker's diagnostics.
 | `expr-is` | `is` and `is not`. |
 | `expr-yield` | `yield`. |
 | `import-position` | An import after another statement, or inside a function. |
+| `import-star` | `from M import *`. |
 <!-- /generated -->
 
 ### 5.2 Rejected by the core, valid PurePy
@@ -300,6 +308,7 @@ as values.
 <!-- generated: syntax-rejected-core -->
 | Identifier | Construct |
 |---|---|
+| `class-empty` | A dataclass without fields. |
 | `stmt-nested-def` | A function defined inside a function. |
 | `stmt-expr` | An expression statement other than a docstring as the first statement of a function. |
 | `expr-lambda` | `lambda`. |
@@ -324,7 +333,7 @@ as values.
 | `param-kind` | `*args`, `**kwargs`, keyword-only and positional-only parameters. |
 | `print` | `print` inside a function, as an expression, or with other than one positional argument. |
 | `chained-comparison` | Chained comparisons `a < b < c`. |
-| `bitwise-operator` | `&`, `\|`, `^`, `~`, `<<`, `>>` and `@`. |
+| `bitwise-operator` | `&`, `^`, `~`, `<<`, `>>` and `@`. The operator `\|` is in the grammar and has no overload (rule `binop`). |
 | `unpacking-assignment` | Unpacking assignment `a, b = t`. |
 | `chained-assignment` | Chained assignment `a = b = e`. |
 | `slicing` | Slices. |
@@ -334,7 +343,7 @@ as values.
 | `set` | Set displays and comprehensions. |
 | `exceptions-effects` | `try`, `raise`, `with`, `async` and `await`. |
 | `class-form` | Classes other than plain `@dataclass` classes at module level: other decorators, field defaults, methods, classes inside functions. |
-| `import-library` | Imports of modules PurePy does not predefine, and import forms with `as`, several names or relative paths. |
+| `import-library` | Imports of standard-library modules PurePy does not predefine, and relative imports. |
 | `type-form` | String annotations and `tuple[T, ...]`. |
 <!-- /generated -->
 
@@ -360,7 +369,7 @@ The next four are found by typing, not by the grammar. The last one,
 | `bool-equality` | omitted | `==` and `!=` on `bool` operands. Valid PurePy; the gt4py baseline rejects it. |
 | `float-modulo` | omitted | `%` on `float` operands. Valid PurePy; the gt4py baseline rejects it. |
 | `round` | omitted | The builtin `round`. Valid PurePy; gt4py has no equivalent yet. |
-| `attribute-builtin` | omitted | Attributes of values that are not dataclass instances, such as `x.real`. |
+| `attribute-builtin` | omitted | Attributes that Python defines on values that are not dataclass instances, such as `x.real`. |
 <!-- /generated -->
 
 ## 6. Tools and tests
@@ -373,8 +382,9 @@ Everything is under `conformance/`, next to this note.
 | `gt4py_conformance/checker.py` | Reference checker: `check_source(text)` for a module, `check_function(f)` for a live function object. It reports the verdict and the rule |
 | `gt4py_conformance/adapters.py` | One adapter per implementation |
 | `gt4py_conformance/consistency.py` | Rule coverage, header validity, and that this chapter's tables are up to date |
-| `tests/core/` | 210 hand-written tests, one module each |
+| `tests/core/` | 221 hand-written tests, one module each |
 | `expected-failures/` | Per implementation, the tests it is known to fail, with a reason |
+| `baselines/gt4py-frontend.jsonl` | The outcome of the gt4py baseline frontend on every test: accept, reject or crash |
 
 Run with:
 
@@ -409,16 +419,18 @@ tool fills them in.
 
 | Adapter | Claim checked |
 |---|---|
-| `checker` | The reference checker reports the header's verdict and attributes it to the header's rule |
+| `checker` | The reference checker reports the header's verdict and attributes it to the header's rule; `check_definition` accepts the entry of every well-formed module |
 | `python` | Every accepted module runs without error; its output becomes the expected output |
 | `mypy` | Every accepted module is free of mypy errors |
 | `purepy` | The reference implementation reports the header's PurePy verdict, names the same rule for a shared rejection, and prints what Python prints for an accepted module |
-| `gt4py-frontend` | With every function decorated as a field operator, gt4py accepts each `current` accepted module, does not yet accept a `proposed` one, and never crashes |
-| `purepy-suite` | The reference checker accepts no test of PurePy's own conformance suite that PurePy does not accept |
+| `gt4py-frontend` | With every function decorated as a field operator, gt4py accepts each `current` accepted module, does not yet accept a `proposed` one, and never crashes. Every outcome, including those of rejecting tests, must equal the recorded baseline |
+| `purepy-suite` | Over PurePy's own conformance suite: the reference checker accepts no test that PurePy does not accept, and rejects through a shared rule no test that PurePy accepts |
 
 gt4py has no mode for kind `core`, so the `gt4py-frontend` adapter does not ask
 it to reject what the core rejects. That direction is checked for field
-operators in phase 2.
+operators in phase 2. The baseline file still records what gt4py does with
+every rejecting test, and it is the evidence for each statement in this chapter
+about what the gt4py baseline accepts or rejects.
 
 ### 6.3 Results on 2026-12-08
 
@@ -426,30 +438,43 @@ With CPython 3.12.13, mypy 2.4.1, `purepy` 0.27.12 and gt4py at the baseline:
 
 | Check | Result |
 |---|---|
-| consistency | 210 tests, no problem |
-| `checker` | 210 pass |
-| `python` | 63 pass; the other 147 are not accepting tests |
+| consistency | 221 tests, no problem |
+| `checker` | 221 pass |
+| `python` | 63 pass; the other 158 are not accepting tests |
 | `mypy` | 69 pass (63 accepted, 6 `undefined`) |
-| `purepy` | 210 pass |
-| `gt4py-frontend` | 69 pass, 10 expected failures, 131 not checked |
-| `purepy-suite` | 878 tests read, 33 are well-formed core modules, none wrongly accepted |
+| `purepy` | 221 pass |
+| `gt4py-frontend` | 69 pass, 12 expected failures, 140 not judged; all 221 outcomes equal the baseline |
+| `purepy-suite` | 896 tests read; 34 are well-formed core modules, all accepted by PurePy; 111 are rejected through a shared rule, all rejected by PurePy |
 
 Of the 69 well-formed tests, 49 are `current` and 20 are `proposed`. The 20 fail
 on gt4py for the reason their header names: `and`/`or` (5), bare declarations
 (4), literal typing (9), and integer `/` returning a float (2).
 
-The 10 expected failures are all crashes: gt4py raises something other than a
-`DSLError` for an invalid definition. Nine are frontend defects:
+On all 221 tests the gt4py baseline accepts 89, rejects 120 with a `DSLError`
+or because Python itself refuses the definitions, and crashes on 12.
 
-- an unknown field of a dataclass, and an attribute of a scalar
-  (`AttributeError`);
-- a tuple index out of range, positive or negative (`IndexError`);
+The 12 expected failures are those crashes: gt4py raises something other than a
+`DSLError` for an invalid definition. Eleven are frontend defects:
+
+- an unknown field of a dataclass, and an attribute of a scalar or a tuple
+  (`AttributeError`, 4 tests);
+- a tuple index out of range, positive or negative (`IndexError`, 2 tests);
 - a path that does not return (`AssertionError`, "Malformed block statement");
 - an expression statement (`TypeError`);
 - a `global` statement, and a keyword-only parameter (`AttributeError`);
 - a dataclass that inherits its fields (`AttributeError`).
 
-The tenth comes from the adapter stacking `field_operator` on another decorator.
+The twelfth comes from the adapter stacking `field_operator` on another
+decorator.
+
+PurePy's 896 tests served as an oracle while the checker was written. That
+comparison found ten defects in earlier versions of the reference checker that
+no hand-written test had caught, among them a rebound predefined name, duplicate
+module-level names, and `|` treated as omitted where PurePy types it. A review
+found four more that neither suite exercised, among them a local declared later
+in a function hiding a module-level name, and duplicate dataclass fields. Each
+now has a test. The checker is therefore known to be sound only as far as these
+two suites reach.
 
 ### 6.4 Not covered
 
@@ -471,12 +496,21 @@ The tenth comes from the adapter stacking `field_operator` on another decorator.
 - **E3 has a third case.** A module-level `N: int = 3` captured by a function is
   typed `int32` by the baseline, so `i * N` with `i: int` is rejected. E3 has to
   cover captured constants, not only literals in the source and call arguments.
-- **Left out of the core after probing**, each with a test:
-  - `==` and `!=` on `bool`, and `%` on `float`: valid PurePy, rejected by gt4py;
-  - keyword arguments in calls: accepted by gt4py, rejected by PurePy;
-  - `float(i)` and `int(x)`: not PurePy;
-  - `round`, `match` and `assert`: valid PurePy, not in gt4py.
+- **Left out of the core after probing**, each with a test (named in
+  parentheses) whose gt4py outcome is in the baseline file:
+  - `==` and `!=` on `bool` (`bool_equality`) and `%` on `float`
+    (`float_modulo`): valid PurePy, rejected by gt4py;
+  - keyword arguments in calls (`call_keyword_argument`): accepted by gt4py,
+    rejected by PurePy;
+  - `float(i)` and `int(x)` (`var_type_name_called`): not PurePy;
+  - `round`, `match` and `assert` (`round_builtin`, `match_statement`,
+    `assert_statement`): valid PurePy, rejected by gt4py.
 - **gt4py accepts more than the core** when a core function is decorated as a
-  field operator, for example rebinding, a statement after `return`, and a `str`
-  return annotation. Whether those are valid field operators is a phase-2
-  question.
+  field operator. The baseline accepts, for example, a second assignment to a
+  local (`assign_twice`), a statement after `return` (`seq_unreachable`), a
+  `str` parameter annotation (`type_str`), and `**` with a variable or float
+  exponent (`pow_variable_exponent`, `binop_pow_float_exponent`). Whether those
+  are valid field operators is a phase-2 question.
+- **A defect in `purepy` 0.27.12.** `purepy --check` ends with an internal
+  error (`RuntimeError: HOL.undefined`, exit status 1) on `x + --1`. Seen once
+  while probing; no test depends on it.

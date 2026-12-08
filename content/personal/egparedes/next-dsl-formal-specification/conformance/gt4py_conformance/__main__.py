@@ -22,7 +22,7 @@ import os
 import pathlib
 import sys
 
-from . import adapters, checker, consistency, spec, testfile
+from . import adapters, checker, consistency, spec, tables, testfile
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 CHAPTER = HERE.parent / "next-dsl-formal-specification_core.md"
@@ -39,20 +39,47 @@ def _expected_failures(name: str) -> dict[str, str]:
     return listed
 
 
+def _purepy_cases(directory: pathlib.Path):
+    """The main module of every test below ``directory``: ``name.py``, or ``name/main.py``."""
+    for case in sorted(directory.iterdir()):
+        if case.is_dir() and (case / "main.py").exists():
+            yield case / "main.py"
+        elif case.is_dir():
+            yield from _purepy_cases(case)
+        elif case.suffix == ".py":
+            yield case
+
+
 def _purepy_suite(directory: pathlib.Path) -> tuple[list[str], str]:
-    """The core must accept no program that PurePy does not accept."""
-    problems, accepted, total = [], 0, 0
+    """Check the core against PurePy's own tests.
+
+    * The core accepts no program that PurePy does not accept.
+    * A rule or excluded construct that the core shares with PurePy rejects no
+      program that PurePy accepts.
+    """
+    tab = tables.load()
+    problems, accepted, total, shared = [], 0, 0, 0
     for outcome_dir in sorted(p for p in directory.glob("*/*") if p.is_dir()):
-        for case in sorted(outcome_dir.iterdir()):
-            source = case / "main.py" if case.is_dir() else case
-            if source.suffix != ".py" or not source.exists():
-                continue
+        purepy_accepts = outcome_dir.name in ("agrees", "undefined")
+        for source in _purepy_cases(outcome_dir):
             total += 1
-            if checker.check_source(source.read_text()).verdict == "accept":
+            label = str(source.relative_to(directory))
+            result = checker.check_source(source.read_text())
+            diagnostic = result.diagnostic
+            if diagnostic is None:
                 accepted += 1
-                if outcome_dir.name not in ("agrees", "undefined"):
-                    problems.append(f"accepts {outcome_dir.parent.name}/{outcome_dir.name}/{case.name}, which PurePy does not")
-    return problems, f"{total} PurePy tests read, {accepted} are well-formed core programs"
+                if not purepy_accepts:
+                    problems.append(f"accepts {label}, which PurePy does not")
+                continue
+            if diagnostic.id in tab.rules:
+                is_shared = tab.rules[diagnostic.id].origin == "purepy"
+            else:
+                is_shared = tab.syntax[diagnostic.id]["purepy"] != "accept"
+            shared += is_shared
+            if is_shared and purepy_accepts:
+                problems.append(f"{label}: PurePy accepts, but the shared rule rejects: {result}")
+    summary = f"{total} PurePy tests read, {accepted} are well-formed core programs, {shared} are rejected through a shared rule"
+    return problems, summary
 
 
 def main() -> int:
@@ -64,6 +91,7 @@ def main() -> int:
     parser.add_argument("--purepy-suite", type=pathlib.Path)
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     parser.add_argument("--write-chapter", action="store_true", help="regenerate the tables of the core chapter and exit")
+    parser.add_argument("--write-baseline", action="store_true", help="record the gt4py outcomes as the new baseline")
     parser.add_argument("--verbose", action="store_true", help="list expected failures and unchecked tests")
     args = parser.parse_args()
 
@@ -86,7 +114,7 @@ def main() -> int:
         adapters.PythonAdapter(),
         adapters.MypyAdapter(args.mypy),
         adapters.PurePyAdapter(args.purepy),
-        adapters.Gt4pyFrontendAdapter(args.gt4py_python),
+        adapters.Gt4pyFrontendAdapter(args.gt4py_python, HERE / "baselines" / "gt4py-frontend.jsonl", args.write_baseline),
     ):
         reason = adapter.available()
         if reason:
@@ -107,6 +135,9 @@ def main() -> int:
                 else:
                     status = "fail"
                     lines.append(f"  FAIL {test.name}: listed as an expected failure, but the result is '{outcome.status}'")
+                if outcome.detail.startswith("outcome "):
+                    status = "fail"
+                    lines.append(f"  FAIL {test.name}: {outcome.detail}")
             elif status == "fail":
                 lines.append(f"  FAIL {test.name}: {outcome.detail}")
             counts[status] += 1

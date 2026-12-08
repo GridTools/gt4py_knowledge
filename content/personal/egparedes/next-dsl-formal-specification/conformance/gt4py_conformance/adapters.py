@@ -88,6 +88,10 @@ class CheckerAdapter(Adapter):
         diagnostic = result.diagnostic
         if diagnostic is not None and (diagnostic.judgement, diagnostic.rule) != (test.judgement, test.rule):
             return Outcome("fail", f"attributed to ({diagnostic.judgement}, {diagnostic.rule}), header says ({test.judgement}, {test.rule})")
+        if diagnostic is None:  # the interface for one definition must agree on well-formed modules
+            single = checker.check_definition(test.path.read_text(), test.entry)
+            if single.verdict != "accept":
+                return Outcome("fail", f"check_definition rejects the entry: {single}")
         return PASS
 
 
@@ -181,10 +185,18 @@ class PurePyAdapter(Adapter):
 
 
 class Gt4pyFrontendAdapter(Adapter):
+    """Also compares every outcome with the recorded baseline, including tests it does not judge.
+
+    The baseline file is the replayable evidence for what this chapter says the
+    gt4py baseline accepts and rejects.
+    """
+
     name = "gt4py-frontend"
 
-    def __init__(self, python: str | None) -> None:
+    def __init__(self, python: str | None, baseline: pathlib.Path, write_baseline: bool = False) -> None:
         self.python = python
+        self.baseline = baseline
+        self.write_baseline = write_baseline
 
     def available(self) -> str | None:
         if not self.python:
@@ -200,7 +212,22 @@ class Gt4pyFrontendAdapter(Adapter):
             if line.startswith("{"):
                 record = json.loads(line)
                 records[record["test"]] = record
-        return {test.name: self.judge(test, records.get(test.name)) for test in tests}
+        if self.write_baseline:
+            lines = [json.dumps(records[name], sort_keys=True) for name in sorted(records)]
+            self.baseline.write_text("\n".join(lines) + "\n")
+        recorded = {}
+        if self.baseline.exists():
+            for line in self.baseline.read_text().splitlines():
+                recorded[json.loads(line)["test"]] = json.loads(line)["outcome"]
+        outcomes = {}
+        for test in tests:
+            record = records.get(test.name)
+            outcome = self.judge(test, record)
+            before = recorded.get(test.name)
+            if record is not None and before != record["outcome"]:
+                outcome = Outcome("fail", f"outcome '{record['outcome']}' differs from the recorded baseline '{before}'")
+            outcomes[test.name] = outcome
+        return outcomes
 
     def judge(self, test: Test, record: dict | None) -> Outcome:
         if record is None:

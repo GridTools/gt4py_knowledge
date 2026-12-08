@@ -23,17 +23,18 @@ Type = Any  # "bool" | "int" | "float" | ("tuple", (Type, ...)) | ("class", name
 
 SCALARS = ("bool", "int", "float")
 NUMERIC = ("int", "float")
-PUREPY_TYPE_NAMES = {"str", "object", "list", "dict", "tuple", "Callable", "Literal", "Never", "Sized", "None"}
+PUREPY_TYPE_NAMES = {"str", "object", "list", "dict", "tuple", "range", "Callable", "Literal", "Never", "Sized", "None"}
 RESERVED = {"bool", "int", "float", "tuple", "dataclass", "print", "str", "object", "list", "dict", "len", "range", "round"}
 SOFT_KEYWORDS = {"_", "match", "case", "type"}
 PUREPY_MODULES = {"builtins", "sys", "typing", "dataclasses"}
 
 BINOPS = {
     ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/", ast.FloorDiv: "//", ast.Mod: "%",
-    ast.Pow: "**", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=", ast.Eq: "==", ast.NotEq: "!=",
+    ast.Pow: "**", ast.BitOr: "|", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=", ast.Eq: "==", ast.NotEq: "!=",
 }  # fmt: skip
 UNOPS = {ast.Not: "not", ast.USub: "-", ast.UAdd: "+"}
-BITWISE = (ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift, ast.MatMult)
+BITWISE = (ast.BitAnd, ast.BitXor, ast.LShift, ast.RShift, ast.MatMult)
+PYTHON_TYPES = {"bool": bool, "int": int, "float": float, "tuple": tuple}
 
 
 def show(t: Type) -> str:
@@ -126,6 +127,8 @@ class _Syntax:
                 self.expr(item.value)
             elif _is_print(item):
                 self.print_(item.value)  # type: ignore[attr-defined]
+            elif isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name):
+                self.expr(item.value)  # in the grammar of PurePy; ill-formed by rule `assign`
             elif not self.statement_kind(item):
                 self.add("module-item", item, "statement not allowed at module level")
 
@@ -138,13 +141,20 @@ class _Syntax:
         )
         if ok:
             return
-        names = item.names
-        module = item.module if isinstance(item, ast.ImportFrom) else names[0].name
-        plain = len(names) == 1 and names[0].asname is None and getattr(item, "level", 0) == 0
-        if plain and module in PUREPY_MODULES:
-            self.add("import", item, f"import from '{module}' is outside the core")
+        if isinstance(item, ast.ImportFrom):
+            modules = [item.module or ""]
         else:
-            self.add("import-library", item, "import form or module omitted from this version")
+            modules = [alias.name for alias in item.names]
+        roots = {module.split(".")[0] for module in modules}
+        if any(alias.name == "*" for alias in item.names):
+            self.add("import-star", item, "from M import *")
+        elif getattr(item, "level", 0) > 0:
+            self.add("import-library", item, "relative import")
+        elif roots <= PUREPY_MODULES:
+            self.add("import", item, f"import from '{modules[0]}' is outside the core")
+        elif roots & (sys.stdlib_module_names - PUREPY_MODULES):
+            self.add("import-library", item, f"module '{modules[0]}' is omitted from this version")
+        # a module of the program itself is left to the typing pass: rule core-single-module
 
     def class_(self, item: ast.ClassDef) -> None:
         decorators = item.decorator_list
@@ -156,6 +166,9 @@ class _Syntax:
             self.add("class-extend", item, "dataclass inheritance")
         if item.keywords:
             self.add("class-form", item, "class keyword arguments")
+        if all(isinstance(member, ast.Pass) for member in item.body):
+            self.add("class-empty", item, "dataclass without fields")
+            return
         for member in item.body:
             if isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name) and member.value is None:
                 self.annotation(member.annotation)
@@ -337,7 +350,10 @@ def _int_literal(e: ast.expr) -> int | None:
 @dataclasses.dataclass
 class _Var:
     type: Type
-    state: str  # "assigned" | "unassigned" | "maybe" | "out"
+    # "later": declared further down; the name is already local, as in Python
+    # "unassigned" | "assigned" | "maybe": declared, with what is known of its value
+    # "out": declared in a branch that has ended
+    state: str
 
 
 class _Typing:
@@ -365,11 +381,21 @@ class _Typing:
                 if name in bound:
                     raise _fail("module", item, f"'{name}' is already bound at module level")
                 bound.add(name)
-            if isinstance(item, ast.ImportFrom):
+            if isinstance(item, (ast.Import, ast.ImportFrom)):
+                if getattr(item, "module", None) != "dataclasses":
+                    raise _fail("core-single-module", item, "a core program is one module")
+                if imported:
+                    raise _fail("module", item, "'dataclass' is imported twice")
                 imported = True
+            elif isinstance(item, ast.Assign):
+                raise _fail("assign", item, f"'{item.targets[0].id}' is assigned but never declared")  # type: ignore[attr-defined]
             elif isinstance(item, ast.ClassDef):
                 if not imported:
                     raise _fail("class", item, "'dataclass' is not imported")
+                names = [m.target.id for m in item.body]  # type: ignore[attr-defined]
+                for field in names:
+                    if names.count(field) > 1:
+                        raise _fail("class", item, f"duplicate field '{field}' in class '{item.name}'")
                 fields = [(m.target.id, self.resolve(m.annotation)) for m in item.body]  # type: ignore[attr-defined]
                 self.classes[item.name] = fields
             elif isinstance(item, ast.AnnAssign):
@@ -396,6 +422,7 @@ class _Typing:
                 if node.target.id in seen:
                     raise _fail("def-body", node, f"'{node.target.id}' is already declared")
                 seen.add(node.target.id)
+                env[node.target.id] = _Var(None, "later")
         self.in_function = True
         if not self.block(item.body, env, returns):
             raise _fail("def-body", item, f"'{item.name}' does not return on every path")
@@ -444,9 +471,9 @@ class _Typing:
                 name = s.targets[0].id  # type: ignore[attr-defined]
                 var = env.get(name)
                 if var is None:
-                    raise _fail("assign", s, f"'{name}' is assigned but never declared in scope")
+                    raise _fail("assign", s, f"'{name}' is assigned but never declared")
                 if var.state != "unassigned":
-                    raise _fail("assign", s, f"'{name}' may already be assigned, or was declared in a branch")
+                    raise _fail("assign", s, f"'{name}' may already be assigned, or is not declared at this point")
                 self.check(s.value, var.type, "assign", env)
                 var.state = "assigned"
             elif isinstance(s, ast.Return):
@@ -465,9 +492,9 @@ class _Typing:
             branch_env = {name: dataclasses.replace(var) for name, var in env.items()}
             branches.append((self.block(body, branch_env, returns), branch_env))
         live = [branch_env for branch_returns, branch_env in branches if not branch_returns]
-        for branch_returns, branch_env in branches:
+        for _, branch_env in branches:
             for name, var in branch_env.items():
-                if name not in env:
+                if env[name].state == "later" and var.state != "later":
                     env[name] = _Var(var.type, "out")
         for name, var in env.items():
             if var.state == "out" or not live:
@@ -541,7 +568,10 @@ class _Typing:
                     if field == e.attr:
                         return field_type
                 raise _fail("attr-object", e, f"class '{owner[1]}' has no field '{e.attr}'")
-            raise _fail("attribute-builtin", e, f"attribute of a value of type {show(owner)}")
+            python_type = PYTHON_TYPES[owner if isinstance(owner, str) else "tuple"]
+            if hasattr(python_type, e.attr):
+                raise _fail("attribute-builtin", e, f"'{python_type.__name__}.{e.attr}' is omitted from this version")
+            raise _fail("synth-other", e, f"values of type {show(owner)} have no attributes")
         if isinstance(e, ast.Call):
             return self.call(e, env)
         raise _fail("module-item", e, "expression outside the core grammar")
@@ -552,6 +582,7 @@ class _Typing:
             if var.state == "assigned":
                 return var.type
             reason = {
+                "later": "is unbound: it is declared later in this function",
                 "unassigned": "is declared but not yet assigned",
                 "maybe": "is not definitely assigned",
                 "out": "is not definitely assigned: declared in a branch",
@@ -569,6 +600,8 @@ class _Typing:
         lt, rt = self.synth(left, env), self.synth(right, env)
         if op == "**":
             return self.power(e, lt, rt, right)
+        if op == "|":
+            raise _fail("binop", e, f"no overload of '|' at operand types {show(lt)} and {show(rt)}")
         llit, rlit = _int_literal(left), _int_literal(right)
         limit = self.tab.meta["float_exact_int"]
         if llit is not None and rt == "float":
@@ -607,13 +640,13 @@ class _Typing:
     def subscript(self, e: ast.Subscript, env: dict[str, _Var]) -> Type:
         owner = self.synth(e.value, env)
         if not (isinstance(owner, tuple) and owner[0] == "tuple"):
-            raise _fail("subscript", e, f"values of type {show(owner)} cannot be subscripted")
+            raise _fail("synth-other", e, f"values of type {show(owner)} cannot be subscripted")
         index = _int_literal(e.slice)
         if index is None:
             given = self.synth(e.slice, env)
             if given == "int":
                 raise _fail("core-index-literal", e.slice, "a tuple index must be an integer literal")
-            raise _fail("subscript", e.slice, f"a tuple index has type int, given {show(given)}")
+            raise _fail("synth-other", e.slice, f"a tuple index has type int, given {show(given)}")
         size = len(owner[1])
         if not -size <= index < size:
             rule = "subscript-tuple" if index >= 0 else "subscript-tuple-neg"
@@ -625,6 +658,8 @@ class _Typing:
             raise _fail("core-first-order", e.func, "a callee must be the name of a function or dataclass")
         name = e.func.id
         if name in env:
+            if env[name].state == "later":
+                raise _fail("var", e, f"'{name}' is unbound: it is declared later in this function")
             raise _fail("call", e, f"'{name}' is a variable, not a function")
         if name in self.functions:
             params, returns = self.functions[name]
@@ -683,20 +718,27 @@ def check_source(source: str) -> Result:
     """Check a whole module against the rules for kind ``core``."""
     try:
         tree = ast.parse(source)
-        compile(source, "<core>", "exec", dont_inherit=True)  # reports what ast.parse lets through
     except SyntaxError as error:
-        return _result(Diagnostic("reject-syntax", "syntax", "python-syntax", "python-syntax", error.msg, error.lineno or 0, error.offset or 0))
+        return _result(_python_syntax(error))
     syntax = _Syntax()
     syntax.module(tree)
     for verdict in ("reject-syntax", "omitted"):
         for diagnostic in syntax.found:
             if diagnostic.verdict == verdict:
                 return _result(diagnostic)
+    try:  # errors the Python compiler reports after parsing, such as a duplicate parameter
+        compile(source, "<core>", "exec", dont_inherit=True)
+    except SyntaxError as error:
+        return _result(_python_syntax(error))
     try:
         _Typing(tree).module(tree)
     except _Reject as reject:
         return _result(reject.diagnostic)
     return Result("accept")
+
+
+def _python_syntax(error: SyntaxError) -> Diagnostic:
+    return Diagnostic("reject-syntax", "syntax", "python-syntax", "python-syntax", error.msg, error.lineno or 0, error.offset or 0)
 
 
 def _result(diagnostic: Diagnostic) -> Result:
@@ -706,29 +748,38 @@ def _result(diagnostic: Diagnostic) -> Result:
 def check_function(function: Any) -> Result:
     """Check a live function object: is it a valid ``core`` definition?
 
-    The module that defines the function is read from its source file. Only the
-    function and the module-level definitions it depends on, directly or not,
-    are checked; everything else in the module is ignored.
+    The module that defines the function is read from its source file; see
+    :func:`check_definition`.
     """
     module = sys.modules[function.__module__]
-    tree = ast.parse(inspect.getsource(module))
+    return check_definition(inspect.getsource(module), function.__name__)
+
+
+def check_definition(source: str, name: str) -> Result:
+    """Check one module-level function of ``source``.
+
+    Only the function and the module-level definitions it depends on, directly
+    or not, are checked; everything else in the module is ignored.
+    """
+    tree = ast.parse(source)
     items = {
         (n.target.id if isinstance(n, ast.AnnAssign) else n.name): n  # type: ignore[union-attr]
         for n in tree.body
         if isinstance(n, (ast.FunctionDef, ast.ClassDef))
         or (isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name))
     }
-    if function.__name__ not in items:
-        raise ValueError(f"{function.__name__} is not defined at the top level of {module.__name__}")
-    needed, todo = set(), [function.__name__]
+    if not isinstance(items.get(name), ast.FunctionDef):
+        raise ValueError(f"'{name}' is not a function defined at the top level of the module")
+    needed: set[str] = set()
+    todo = [name]
     while todo:
-        name = todo.pop()
-        if name in needed:
+        current = todo.pop()
+        if current in needed:
             continue
-        needed.add(name)
-        todo.extend(n.id for n in ast.walk(items[name]) if isinstance(n, ast.Name) and n.id in items)
+        needed.add(current)
+        todo.extend(n.id for n in ast.walk(items[current]) if isinstance(n, ast.Name) and n.id in items)
     imports = [n for n in tree.body if isinstance(n, ast.ImportFrom) and n.module == "dataclasses"]
-    kept = [n for n in tree.body if any(n is items[name] for name in needed)]
+    kept = [n for n in tree.body if any(n is items[dependency] for dependency in needed)]
     reduced = ast.Module(body=imports[:1] + kept, type_ignores=[])
     syntax = _Syntax()
     syntax.module(reduced)

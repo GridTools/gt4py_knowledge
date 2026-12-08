@@ -60,7 +60,7 @@ def check(tests: list[Test], chapter: pathlib.Path | None) -> list[str]:
             problems.append(f"rule '{rule.id}' has no accepting test")
         if "reject" in rule.tests and not rejecting.get(rule.id):
             problems.append(f"rule '{rule.id}' has no rejecting test")
-        restricts = rule.origin == "core" and not rule.purepy_rejects
+        restricts = rule.origin == "core" and not rule.no_purepy_accept_test
         if restricts and "reject" in rule.tests and not purepy_accepts.get(rule.id):
             problems.append(f"core restriction '{rule.id}' has no test that PurePy accepts")
     for ident, entry in tab.syntax.items():
