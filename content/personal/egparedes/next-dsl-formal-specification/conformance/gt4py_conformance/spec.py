@@ -32,11 +32,11 @@ def _operators() -> str:
 
 
 def _rules(origin: str, omitted: bool) -> str:
+    """Typing rules of one origin, or (with ``omitted``) the type-level omitted features of any origin."""
     lines = ["| Rule | Judgement | Statement |", "|---|---|---|"]
     for rule in tables.load().rules.values():
-        if rule.origin == origin and (rule.verdict == "omitted") == omitted or (omitted and rule.verdict == "omitted"):
-            if (rule.verdict == "omitted") != omitted:
-                continue
+        is_omitted = rule.verdict == "omitted"
+        if is_omitted == omitted and (omitted or rule.origin == origin):
             name = f"`{rule.id}`" + (" (unnamed in PurePy)" if rule.unnamed else "")
             lines.append(f"| {name} | {rule.judgement} | {_cell(rule.text)} |")
     return "\n".join(lines)
