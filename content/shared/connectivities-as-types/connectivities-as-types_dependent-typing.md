@@ -280,13 +280,13 @@ the validated constructor, and nothing is proved.
 
 | Dependent-typing concept | gt4py today (v1.2.2) | This design |
 | --- | --- | --- |
-| `Vert<g>` — index type of a mesh entity | `Dimension("Vertex")`, identity by `(value, kind)` | the class `V(DimensionIndex)`; identity is the class (a **brand**, §7) |
+| `Vert<g>` — index type of a mesh entity | `Dimension("Vertex")`, identity by `(value, kind)` | the class `V(Index)`; identity is the class (a **brand**, §7) |
 | `Fin<degree(g, v)>` — local slot, depends on `g` *and* `v` | `V2EDim = Dimension("V2E", LOCAL)`, a free name | `V2E.Local`: depends on the **declaration** `V2E` (nominally, by nesting), not on `g` or `v` |
 | `degree(g, v)` bounded by the padded row length | `max_neighbors` on the table's type | `max_neighbors` / `min_neighbors`: optional class keywords on the declaration (its `ConnectivityRef`), else taken from the table |
 | `Option`-valued slots of a padded ragged row | `skip_value` (−1) in the table | same; if `min_neighbors` is declared, skip values must be present iff `min_neighbors < max_neighbors` |
 | `NeighborOrder<g>` — the enumeration | a `NeighborTable` / `NdArrayConnectivityField` | unchanged: the table *is* the enumeration and, in §6's inverted presentation, the graph |
 | `(v : Vert<g>) -> Fin<degree(g, v)> -> double` — slot-addressed field | `Field[Dims[V, V2EDim], float]` | `Field[Dims[V, V2E.Local], float]` |
-| `Incidence<g>` — a Σ-typed position | an untyped `{"Vertex": 3, "V2E": 2}` dict | `MultiDimensionIndex(V(3), V2E.Local(2))`; only the shape is checked at run time (a primary index, then local ones): a local dimension does not know its connectivities, so the dependency of the second component on the first is not checked |
+| `Incidence<g>` — a Σ-typed position | an untyped `{"Vertex": 3, "V2E": 2}` dict | `MultiIndex(V(3), V2E.Local(2))`; only the shape is checked at run time (a primary index, then local ones): a local dimension does not know its connectivities, so the dependency of the second component on the first is not checked |
 | the graph value `g` in the signature | a string-keyed `offset_provider` | a bound connectivity: `{V2E: table}` binds the class to one table per binding context |
 | `GraphPackage` — graph plus checked operations | — | the provider after the entry-point checks (and, in [[personal/havogt/mesh-and-first-class-halos/mesh-and-first-class-halos\|the mesh proposal]], a Mesh object) |
 | validate at the boundary, reuse evidence | no check; errors surface as `KeyError` or wrong results | checked at every entry point, embedded included, remembered per set of bound tables, then trusted by lowering and backends |

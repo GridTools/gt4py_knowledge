@@ -67,7 +67,7 @@ Confirmed by execution: embedded and compiled key the *same* program on *differe
 
 ```python
 class V2E(NeighborConnectivity[V, E], max_neighbors=6, min_neighbors=5):
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 neighbor_sum(a(V2E), axis=V2E.Local)
 program(a, out=out, offset_provider={V2E: v2e_table})
@@ -110,15 +110,15 @@ That split is what lets DSL code be written, checked and compiled before any mes
 ## Dimensions: three new classes under one root
 
 ```
-DimensionIndex                            # the root; every annotation says this
-├── AnyCartesianAxisIndex                 # a cell class of a Cartesian axis
-│   ├── CartesianAxisIndex                # ← declared; what users subclass
-│   └── Staggered[D: CartesianAxisIndex]  # derived
-├── LocalDimensionIndex                   # a neighbor index; not an axis
+Index                                     # the root; every annotation says this
+├── AnyCartesianIndex                     # a cell class of a Cartesian axis
+│   ├── CartesianIndex                    # ← declared; what users subclass
+│   └── Staggered[D: CartesianIndex]      # derived
+├── LocalIndex                            # a neighbor index; not an axis
 └── (direct subclasses)                   # mesh locations V/E/C
 ```
 
-Below the root, so nothing widens and `LocalDimensionIndex` does not move.
+Below the root, so nothing widens and `LocalIndex` does not move.
 
 → [Cartesian axis dimensions](connectivities-as-types#cartesian-axis-dimensions)
 
@@ -166,10 +166,11 @@ Of ten cross-object identity constraints: **six dissolve**, three collapse into 
 | PR | Contents |
 | --- | --- |
 | #3091, #3087, #3088, #3092 | preparations (merged), `NamedRange` → `DimensionRange` |
+| #3097 | `NamedIndex` → `Index`, `DimensionRange` → `IndexRange` (open) |
 | A #2899 | dimensions as classes, `DimensionDefinition`, `Staggered[D]`, ADR 0030 |
-| B #2907 | `NeighborConnectivity`, `ConnectivityRef`, `LocalDimensionIndex` (kind `LOCAL` stays), shared local dimensions, ADR 0031 |
+| B #2907 | `NeighborConnectivity`, `ConnectivityRef`, `LocalIndex` (kind `LOCAL` stays), shared local dimensions, ADR 0031 |
 | C #2910 | providers keyed by declarations, checked at every entry point; `FieldOffset` removed; migration script |
-| D #2912 | `MultiDimensionIndex` (shape checked, not the owner), embedded positions keyed by `DimensionDefinition` |
+| D #2912 | `MultiIndex` (shape checked, not the owner), embedded positions keyed by `DimensionDefinition` |
 
 ICON4Py: the script rewrites 10 files and reports 52 string provider keys to rekey.
 

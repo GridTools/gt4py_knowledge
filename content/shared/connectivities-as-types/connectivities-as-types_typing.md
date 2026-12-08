@@ -16,7 +16,7 @@ status: final
 
 ## 1. The `__add__` self-type costs two suppressions
 
-The last row of [[shared/connectivities-as-types/connectivities-as-types#cartesian-axis-dimensions|the core's table of checks that become static]] — `C + 1` and `V2E.Local + 1` — needs `__add__` declared with `cls: type[AnyCartesianAxisIndex]`.
+The last row of [[shared/connectivities-as-types/connectivities-as-types#cartesian-axis-dimensions|the core's table of checks that become static]] — `C + 1` and `V2E.Local + 1` — needs `__add__` declared with `cls: type[AnyCartesianIndex]`.
 Both checkers bind that signature correctly at every call site and both reject it
 at the *definition* site, with different diagnostics — mypy `[misc]` ("self"
 parameter missing for a non-static method), pyright
@@ -30,7 +30,7 @@ suppresses for its overload pairs.
 ## 2. Why `Local` is annotated nowhere, and must be a `TypeAlias` when shared
 
 - **`Local` is annotated nowhere**, and that is load-bearing. An annotation on
-  the base (`Local: ClassVar[type[LocalDimensionIndex]]`) or on the metaclass
+  the base (`Local: ClassVar[type[LocalIndex]]`) or on the metaclass
   makes a declaration's `Local` a *variable* for the checkers, so
   `Field[Dims[V, V2E.Local], float]` is rejected — by pyright for a nested
   `Local` ("Variable not allowed in type expression"), by mypy for an adopted
@@ -41,7 +41,7 @@ suppresses for its overload pairs.
   The cost is that `conn.Local` is not an attribute the checkers know for a
   *generic* `conn`: library code reads it through
   `common.local_dimension_of(conn)`, and code that must name a local dimension
-  generically uses a `TypeVar` bound to `DimensionIndex`. This is checked
+  generically uses a `TypeVar` bound to `Index`. This is checked
   for both checkers in CI: the mypy cases in `typing_tests/test_next.yaml`, and
   a pyright run over `typing_tests/pyright_probes.py` in the same nox session
   (pyright is what catches the annotation regression; mypy accepts it).
@@ -66,7 +66,7 @@ suppresses for its overload pairs.
 - **Write an adopted or shared `Local` as a `TypeAlias`.** `Local: TypeAlias =
   C2E.Local` is what keeps mypy treating `C2CE.Local` as a type; with a plain
   assignment it is "not valid as a type" there (pyright accepts either, but
-  widens the plain form to `LocalDimensionIndex`). With the alias, annotations
+  widens the plain form to `LocalIndex`). With the alias, annotations
   may name the local dimension through any of its spellings — `C2CE.Local`,
   `C2E.Local`, `V2EDim` — and they are one type.
 

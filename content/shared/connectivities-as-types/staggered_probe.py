@@ -4,10 +4,10 @@ Run with `mypy --strict --python-version 3.12` and `pyright --pythonversion 3.12
 
 Expected: every line marked `EXPECT-ERROR` reported (the `Staggered[...]`
 subscriptions as `[type-var]`, "Type argument ... must be a subtype of
-CartesianAxisIndex"), and nothing else. The `must be ACCEPTED` lines are the
-point of placing the two axis levels *below* `DimensionIndex` rather than above
-it: a staggered dimension stays a `DimensionIndex`, so no `type[DimensionIndex]`
-annotation in the gt4py tree widens, and `LocalDimensionIndex` keeps its
+CartesianIndex"), and nothing else. The `must be ACCEPTED` lines are the
+point of placing the two axis levels *below* `Index` rather than above
+it: a staggered dimension stays an `Index`, so no `type[Index]`
+annotation in the gt4py tree widens, and `LocalIndex` keeps its
 position. P4 covers the fourth row of the note's table of checks that become
 static — index arithmetic restricted to an axis by a self-type on
 `DimensionMeta.__add__` — including the two definition-site suppressions that
@@ -15,7 +15,7 @@ restriction costs (see the comment on `DimensionMeta`).
 
 Only the *static* declarations are modelled. At runtime `Staggered` is a
 metaclass subscription building one interned class per base, and
-`LocalDimensionIndex` is a real subclass of `DimensionIndex` so that eve's
+`LocalIndex` is a real subclass of `Index` so that eve's
 `type[...]` validation is unaffected — see the main note.
 
 Last run: mypy 2.4.0 and pyright 1.1.414 (2026-10-01). Both report exactly the
@@ -44,33 +44,33 @@ class DimensionMeta(type):
     # Both bind the annotated signature correctly at every call site — which is
     # what P4 below checks.
     def __add__(  # type: ignore[misc]
-        cls: type[AnyCartesianAxisIndex],  # pyright: ignore[reportGeneralTypeIssues]
+        cls: type[AnyCartesianIndex],      # pyright: ignore[reportGeneralTypeIssues]
         offset: int | float,
     ) -> Connectivity:
         raise NotImplementedError
 
 
-class DimensionIndex(metaclass=DimensionMeta):
+class Index(metaclass=DimensionMeta):
     """The root. Mesh locations and geometry-less index spaces are direct subclasses."""
 
     value: int
 
 
-class AnyCartesianAxisIndex(DimensionIndex):
+class AnyCartesianIndex(Index):
     """Either cell class of a Cartesian axis: declared or derived."""
 
 
-class CartesianAxisIndex(AnyCartesianAxisIndex):
+class CartesianIndex(AnyCartesianIndex):
     """A *declared* Cartesian axis. Only these have a staggered partner."""
 
 
-class Staggered[D: CartesianAxisIndex](AnyCartesianAxisIndex):
+class Staggered[D: CartesianIndex](AnyCartesianIndex):
     """The derived partner cell class of a declared axis."""
 
-    base: ClassVar[type[CartesianAxisIndex]]
+    base: ClassVar[type[CartesianIndex]]
 
 
-class LocalDimensionIndex(DimensionIndex):
+class LocalIndex(Index):
     """A neighbor index. Not an axis, and unmoved relative to the root."""
 
     owner: ClassVar[type | None]
@@ -85,23 +85,23 @@ class Field[DimsT, DT]: ...
 # ---------------- user declarations ----------------
 
 
-class I(CartesianAxisIndex): ...  # noqa: E742  # single-letter dimension names are the domain convention
+class I(CartesianIndex): ...      # noqa: E742  # single-letter dimension names are the domain convention
 
 
-class J(CartesianAxisIndex): ...
+class J(CartesianIndex): ...
 
 
-class K(CartesianAxisIndex): ...
+class K(CartesianIndex): ...
 
 
-class C(DimensionIndex): ...  # a mesh location: no index arithmetic, no partner
+class C(Index): ...           # a mesh location: no index arithmetic, no partner
 
 
-class E(DimensionIndex): ...
+class E(Index): ...
 
 
 class V2E:
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 
 Khalf: TypeAlias = Staggered[K]  # a domain name for the partner is just an alias
@@ -132,7 +132,7 @@ Doubly: TypeAlias = Staggered[Staggered[K]]  # EXPECT-ERROR: [type-var]
 # ---------------- P2: what must keep working (no widening) ----------------
 
 
-def p2_any_dimension(d: type[DimensionIndex]) -> None: ...
+def p2_any_dimension(d: type[Index]) -> None: ...
 
 
 p2_any_dimension(Staggered[I])  # must be ACCEPTED: staggered dims are still dimensions
@@ -150,7 +150,7 @@ def p2_through_alias(f: Field[Dims[Khalf], float]) -> None: ...  # ACCEPTED
 # ---------------- P3: the axis levels discriminate ----------------
 
 
-def p3_any_axis(d: type[AnyCartesianAxisIndex]) -> None: ...  # e.g. flip_staggered, check_dims
+def p3_any_axis(d: type[AnyCartesianIndex]) -> None: ...      # e.g. flip_staggered, check_dims
 
 
 p3_any_axis(I)  # must be ACCEPTED
@@ -159,7 +159,7 @@ p3_any_axis(C)  # EXPECT-ERROR: a mesh location is not an axis
 p3_any_axis(V2E.Local)  # EXPECT-ERROR: a local dimension is not an axis
 
 
-def p3_declared_axis(d: type[CartesianAxisIndex]) -> None: ...  # e.g. the Staggered constructor
+def p3_declared_axis(d: type[CartesianIndex]) -> None: ...      # e.g. the Staggered constructor
 
 
 p3_declared_axis(I)  # must be ACCEPTED

@@ -85,7 +85,7 @@ enumerate both, `low` and `both` placing a cell at `j - 1/2` while `none` and
 §3) — and either is reachable by choosing *which member of the pair to
 declare*. The default puts the partner half a cell *below*; to have it half a cell
 *above* your main field, declare the axis the **partner** lives on and alias your
-main field onto the derived member. With `class IFace(CartesianAxisIndex)` and
+main field onto the derived member. With `class IFace(CartesianIndex)` and
 `ICell: TypeAlias = Staggered[IFace]`, an `IFace` field sits half a cell above the
 `ICell` field of the same index. The pair is symmetric in the implementation —
 `order_dimensions` orders by the base either way, `check_dims` is symmetric,
@@ -135,23 +135,23 @@ are both `HORIZONTAL` and only the first is an axis. That is why the migration
 cannot be inferred from the source — whether a dimension is an axis or a mesh
 location is a decision per declaration (four in ICON4Py's `dimension.py`, whose
 other 15 `*Dim` declarations are local and so do not raise the question;
-near-uniformly `CartesianAxisIndex` in `tests/next_tests`). The migration script
+near-uniformly `CartesianIndex` in `tests/next_tests`). The migration script
 decides per declaration, in this order:
 
-1. **`CartesianAxisIndex`** on any of this axis evidence: `kind=VERTICAL`; the
+1. **`CartesianIndex`** on any of this axis evidence: `kind=VERTICAL`; the
    source of a *Cartesian* `FieldOffset`; the first argument of `as_offset(...)` or
    `flip_staggered(...)`; **index arithmetic `D ± <number>` in the source**, which
    v1.2.2 code could already write as `KDim + 1`; or a string constant
    `"_Staggered<old Dimension value>"`, the old encoding of a staggered partner.
-2. **`DimensionIndex`** on mesh-location evidence: the source or the target domain
+2. **`Index`** on mesh-location evidence: the source or the target domain
    dimension of a *neighbor* `FieldOffset`.
-3. Otherwise **`DimensionIndex`**, reported as "declare it as `CartesianAxisIndex`
+3. Otherwise **`Index`**, reported as "declare it as `CartesianIndex`
    if it is a Cartesian axis (index arithmetic, `Staggered`)". A structured
    horizontal axis with no Cartesian offset in the source lands here, because
    nothing in the source distinguishes it from a mesh location.
 
 A dimension carrying **both** kinds of evidence is a conflict: the script declares
-it `DimensionIndex` and reports it for a hand decision rather than choosing, since
+it `Index` and reports it for a hand decision rather than choosing, since
 the two are mutually exclusive by construction.
 
 ## 5. Relation to `dimension-generic-fields`, and one naming constraint
@@ -160,7 +160,7 @@ the two are mutually exclusive by construction.
 Part II proposed this `Staggered[D]` shape with the same shift convention, and
 the root/user split that makes the doubly staggered type unrepresentable; here
 that split is motivated as the axis concept above and placed below
-`DimensionIndex` so that no annotation widens. Its static involution overloads
+`Index` so that no annotation widens. Its static involution overloads
 (typing `Staggered[K] + 0.5` as landing on `K` for the checkers) are not part
 of the stack, so statically a half-integer shift is a plain `Connectivity`. Its
 `gradient_to_staggered` example, `p(Staggered[I] + 1/2) - p(Staggered[I] - 1/2)`,
@@ -182,13 +182,13 @@ be a `typing` alias, not a class, failing `issubclass` and eve's `type[...]`
 validation and unable to carry a tag. The metaclass subscription builds a
 real class; the PEP 695 form is used only under `TYPE_CHECKING`.
 
-**A sibling root above `DimensionIndex`** — `AnyDimensionIndex` with
-`DimensionIndex` and `Staggered[D]` as siblings, which is where
+**A sibling root above `Index`** — `AnyIndex` with
+`Index` and `Staggered[D]` as siblings, which is where
 [[personal/havogt/dimension-generic-fields/dimension-generic-fields|generic dimensions]]
 puts the split. Gives the same static ban, but `Staggered[K]` then stops being
-a `DimensionIndex`, so every annotation and `issubclass` guard that must accept
+an `Index`, so every annotation and `issubclass` guard that must accept
 a staggered dimension has to widen, and the static and runtime lattices diverge
-unless the widening is mirrored at runtime. The `AnyCartesianAxisIndex` / `CartesianAxisIndex`
+unless the widening is mirrored at runtime. The `AnyCartesianIndex` / `CartesianIndex`
 levels sit below the root instead and cost nothing at those sites.
 
 **A structural discriminator instead of the axis levels** — bound `Staggered`'s
@@ -212,12 +212,12 @@ grammar and codegen escape). Parameterizing the alignment, if it
 is done at all, is one class keyword on the declared axis — see
 [[shared/connectivities-as-types/connectivities-as-types#open-questions--follow-ups|Open questions]].
 
-**Declaring both members of a pair** (`class ICell(CartesianAxisIndex, dual_of=IFace,
+**Declaring both members of a pair** (`class ICell(CartesianIndex, dual_of=IFace,
 offset=+0.5)`). The explicit form, rejected for the reason this note exists: it
 reintroduces a two-object agreement, loses the property that a partner needs no
 separate declaration, and loses the involution by construction.
 
-**`Staggered[D: AnyCartesianAxisIndex]`**, bounding on any cell class rather than on a
+**`Staggered[D: AnyCartesianIndex]`**, bounding on any cell class rather than on a
 declared axis. The semantically tempting reading, since a staggered dimension
 *is* an axis — but it re-admits `Staggered[Staggered[K]]`. The bound has to name
 the declared level.
@@ -232,7 +232,7 @@ Numbered as in the main note's *Open questions*.
    ([[shared/connectivities-as-types/connectivities-as-types_conventions|conventions appendix]]
    §3). The antisymmetry above makes both conventions reachable by choosing which member of
    the pair to declare, at a cosmetic cost in the derived member's tag; a per-axis
-   class keyword (`class X(CartesianAxisIndex, stagger=Align.ABOVE)`) would remove
+   class keyword (`class X(CartesianIndex, stagger=Align.ABOVE)`) would remove
    even that. It would have to be **static, on the axis**: it changes the integer
    correction `connectivity_for_cartesian_shift` bakes into the
    `CartesianConnectivity`, hence the emitted stencil, so unlike periodicity and
