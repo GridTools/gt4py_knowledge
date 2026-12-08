@@ -76,8 +76,9 @@ lists what was confirmed and corrected, and the points below reflect it:
 - **Differences inside the core that raise no error.** Integer overflow wraps,
   integer `/` has an integer static type but computes a float that is truncated
   on write, integer `//` by zero gives `0`, and floating-point
-  operations may be reordered. `//` and `%` on negative operands matched Python
-  on the two probed paths; gtfn is untested.
+  operations may be reordered. `//` and `%` on negative operands match Python
+  on embedded and `itir_python`. On gtfn integer `/` truncates, `//` does not
+  compile and `%` takes the sign of the dividend.
 
 ## Proposal
 
@@ -125,7 +126,8 @@ int/float code stays a gt4py type error, so it never enters the shared subset.
 
 ### Decisions taken
 
-Decided by the author on 2026-12-07; not yet reviewed by the team.
+Decided by the author on 2026-12-07 and 2026-12-08; not yet reviewed by the
+team.
 
 - **Guiding rule.** Embedded execution follows Python and, where it says
   something, the Python array API standard. This is read as: whatever gt4py
@@ -141,9 +143,8 @@ Decided by the author on 2026-12-07; not yet reviewed by the team.
   - a float literal with an integer operand is rejected.
 - **Integer `/`.** The result is `float64` for every integer operand type, as in
   Python and NumPy. Writing it to an integer field is then a type error, and
-  users write `//` or a cast. Truncating division is ruled out. gtfn lowers `/`
-  to the C++ operator, which truncates on integers, so it probably has to
-  change; this comes from reading the source, not from a run.
+  users write `//` or a cast. Truncating division is ruled out. gtfn truncates
+  today (probe D1c) and has to change.
 - **Floating point (E6).** The specification defines each of `+ - * /` as one
   IEEE 754 operation in source order. Embedded execution and `itir_python` are
   tested bit-exactly. Compiled backends are tested within a per-test tolerance,
@@ -151,6 +152,41 @@ Decided by the author on 2026-12-07; not yet reviewed by the team.
   policy, not part of the semantics.
 - **`if` and `match`.** Scalar-only for now: the test is a scalar `bool` and one
   branch runs. Conditions over domains need syntax of their own.
+- **Unannotated literals.** A name bound to a bare literal, as in `y = 1`,
+  keeps a weak type until its first use fixes the dtype, and falls back to
+  `int64` or `float64` if nothing does. This is the migration path from the
+  `int32`-if-it-fits rule: `y = 1; y + some_int32` keeps working.
+- **Branches in lifted core functions (E5).** A backend may evaluate both
+  branches of an `if`, `and`, `or` or conditional expression when the function
+  is lifted over fields, but the unselected branch must not change the result.
+  This relies on the next decision: no defined operation raises.
+- **Overflow and division by zero (E6).** In the core they are undefined in
+  PurePy's sense, because Python raises or has unbounded integers where arrays
+  do not. In the field layer float division by zero follows IEEE 754 (`inf`,
+  `nan`). Integer overflow, and integer `//` and `%` by zero, are undefined in
+  the field layer too.
+- **`//` and `%`.** Python's floor rule: the result of `%` takes the sign of the
+  divisor. gtfn does not conform today (`//` does not compile, `%` follows
+  C++).
+- **C2, default domains of multiple outputs.** Each output is written on its own
+  domain. Embedded execution, which intersects them, has to change.
+- **C5, `**`.** Same typing as `power`: matching dtypes and normal dimension
+  promotion. `float_field ** 2` stays valid through E3. Integer `**` with a
+  negative exponent is undefined (`ValueError` on two paths, `0` on gtfn).
+- **C6, negation.** `not` applies to scalar `bool` only. `~` applies to bool
+  fields and to gt4py bool scalars; a Python `bool` argument is converted
+  before the operator sees it, so `~True` is never Python's `-2`.
+- **C9, reductions.** Typed identities: zero for sum, `-inf`/`+inf` for
+  floating `max_over`/`min_over`, the integer extrema for integer ones. A sum
+  keeps its input dtype. NaN propagates.
+- **C14, remaining cases.** `maximum` and `minimum` propagate NaN, as the array
+  API specifies. Everything else in C14 is covered by the decisions above.
+- **C18, aliasing.** A program call has snapshot semantics: the right-hand side
+  reads the values from before the call. An output that aliases an input read
+  through a shift is rejected until backends implement this.
+- **Format and home.** Markdown, with the grammar, operator, builtin and dtype
+  tables in one machine-readable source. Drafts stay in this repository until
+  phase 1 is done, then move to the gt4py repository with the suites.
 
 ### Specification structure and method
 
@@ -180,7 +216,7 @@ Conventions:
 - The core chapter is written as a difference against PurePy: which PurePy rules
   apply unchanged, which are restricted, and why.
 - Each C1–C22 entry gets a normative resolution. The snapshot's
-  "Interpretation" is adopted unless the entry is listed under open questions.
+  "Interpretation" is adopted unless "Decisions taken" says otherwise.
 
 ### Verdict protocol
 
@@ -286,12 +322,11 @@ Adapters planned: plain Python, mypy, the `purepy` reference implementation
 
 ### Phases
 
-Status on 2026-12-07: the technical part of phase 0 is done for embedded
-execution and `itir_python`, and for PurePy; see the
+Status on 2026-12-08: phase 0 is done for embedded execution, `itir_python`,
+gtfn and PurePy; see the
 [[personal/egparedes/next-dsl-formal-specification/next-dsl-formal-specification_probes|probe record]].
-Four of the phase-0 decisions are taken and listed under "Decisions taken".
-Still open in phase 0: the same probes on gtfn, and the remaining open
-questions.
+The phase-0 decisions are listed under "Decisions taken"; they await team
+review. Phase 1 can start.
 
 | Phase | Work | Deliverable | Exit criterion |
 |---|---|---|---|
@@ -307,7 +342,7 @@ tests turning from expected failures into passes.
 
 ### Where things live
 
-Proposed, to be confirmed in phase 0: the plan and early drafts stay in this
+The plan and early drafts stay in this
 repository; the suites, runner and reference checker go to the gt4py repository
 as a separately installable package, following `purepy-conformance`; the
 specification is published with the gt4py documentation.
@@ -330,40 +365,24 @@ specification is published with the gt4py documentation.
 
 ## Open questions / conflicts
 
-Decisions needed (phase 0 unless noted):
+Still open:
 
-1. **Migration to the new literal default.** The default is decided (`int64`,
-   `float64`; see "Decisions taken"). Open: how to roll out the change from
-   today's `int32`-if-it-fits rule, which breaks code where an unannotated
-   literal later meets an `int32`.
-2. **Branches in lifted core functions (E5).** An `if`, `and` or `or` in a
-   function lifted over fields may be compiled to an elementwise selection that
-   evaluates both sides. The core semantics evaluates only one. The rule has to
-   say whether an error or undefined operation in the unselected side may
-   surface.
-3. **Floating-point evaluation in the core (E6): decided.** Exact semantics,
-   bit-exact tests on the reference paths, tolerance on compiled backends; see
-   "Decisions taken".
-4. **Integer overflow and division by zero (E6).** Proposed: both are undefined
-   in the core, since `int` is unbounded in PurePy and 64-bit in gt4py, and
-   Python raises where gt4py returns `inf`, `nan` or `0`. Integer `/` is
-   decided: a `float64` result.
-5. **Conflict-register entries that need a team decision** rather than the
-   snapshot's interpretation: C2 (default domains of multiple outputs), C5
-   (`**`), C6 (`not` on fields), C9 (reduction identities), C14 (numerical
-   semantics), C18 (aliasing).
-6. **Format of the specification.** Markdown with the rules in a
-   machine-readable source, or LaTeX with Ott as PurePy uses.
-7. **PurePy implementation: resolved.** A `purepy` checker and interpreter is
-   public and passes its own conformance suite here, so the PurePy side of the
-   core tests can run against it. The specification pins PurePy v0.27.12, whose
-   rules are unchanged from v0.27.9. Details are in the probe record.
-8. **Running core value tests on gt4py backends.** Which wrapping the harness
+1. **Team review of the decisions above.** They are the author's. Those that
+   change accepted programs or computed values need agreement before gt4py
+   implements them: the literal default, the `float64` result of integer `/`,
+   `**` typed as `power`, per-output default domains, and the gtfn changes for
+   `/`, `//` and `%`.
+2. **Running core value tests on gt4py backends.** Which wrapping the harness
    uses before E5 exists: a scan body over a one-level column, or something
-   else.
-9. **Coordination with PurePy.** Whether its authors would define an extension
+   else. A phase-1 design item.
+3. **Coordination with PurePy.** Whether its authors would define an extension
    mechanism, which would let the field layer be stated as an extension of
    PurePy rather than beside it.
+4. **Unprobed backends.** DaCe, GPU and JAX.
+
+Resolved since the first version of this plan: a public `purepy` checker and
+interpreter exists and passes its own conformance suite here, so the PurePy
+side of the core tests runs against it; the specification pins PurePy v0.27.12.
 
 Overlaps and conflicts with existing proposals:
 

@@ -19,11 +19,14 @@ status: draft
 - **Environment:** CPython 3.12.13, NumPy 2.5.5, Linux x86-64.
 - **Script:** `gt4py_probes.py`, next to this file. It holds 54 probes. Each is a
   small module that is imported (the *decoration* stage) and, where it defines
-  `run`, executed with field-level embedded execution and with
-  `gtx.itir_python`.
+  `run`, executed with field-level embedded execution, with `gtx.itir_python`
+  and, with `--gtfn`, with `gtx.gtfn_cpu`.
 - **Command:**
-  `GT4PY_BUILD_JOBS=2 GT4PY_BUILD_JOBS_MODE=thread python gt4py_probes.py --json results.json`
-- **Not run:** gtfn, DaCe, GPU and JAX backends; the gt4py test suite. Nothing
+  `GT4PY_BUILD_JOBS=2 GT4PY_BUILD_JOBS_MODE=thread python gt4py_probes.py --gtfn --json results.json`
+- **gtfn toolchain (run of 2026-12-08):** GCC 13.3.0, CMake and Ninja from
+  PyPI, Boost 1.86.0 headers through `BOOST_ROOT`; gt4py's default release
+  build (`-O3`). 24 of the 54 probes reach an execution stage.
+- **Not run:** DaCe, GPU and JAX backends; the gt4py test suite. Nothing
   here says anything about those paths.
 
 The script makes no assertions. The table at the end is its output, with two
@@ -50,8 +53,7 @@ long type dumps shortened.
   both probed paths, the quotient is a float that is truncated only when it is
   written to an integer field: `-7 / 2` written directly gives `-3` (D1), but
   `(-7 / 2) * 2` gives `-7`, not `-6` (D1c). The static type and the computed
-  value disagree. A backend with integer division would give `-6`; gtfn was not
-  probed.
+  value disagree. gtfn does integer division and gives `-6` (D1c).
 - **C6 is reproduced.** `~b` with a Python `True` passed for a
   zero-dimensional bool field gives `True` on embedded and `False` on
   `itir_python` (D5). `not field` is accepted at decoration, raises
@@ -64,7 +66,7 @@ long type dumps shortened.
 | Earlier statement | What the probes show |
 |---|---|
 | gt4py rejects a plain function as a callee | The frontend accepts it at decoration. Embedded runs it as ordinary Python. `itir_python` fails during lowering with `EveValueError`, which is a crash, not a DSL error (B4). |
-| `//` and `%` on negative operands are backend-dependent | On embedded and `itir_python` both follow Python's floor rule for the tested inputs (D2a, D2b). gtfn was not tested. |
+| `//` and `%` on negative operands are backend-dependent | True, but only for gtfn. On embedded and `itir_python` both follow Python's floor rule for the tested inputs (D2a, D2b). On gtfn `//` does not compile and `%` takes the sign of the dividend. |
 | Division by zero yields an IEEE value or raises | Float division gives `inf`, `-inf` and `nan` on both paths (D3a). Integer `//` by zero gives `0` on both paths with no error (D3b; NumPy warnings are suppressed by the harness). |
 | Local annotations work only for builtin scalars | `float64`, a DSL builtin name, also works as a local annotation (A9). `gtx.float64` and `Field[...]` do not (C2a, C2b). |
 
@@ -88,6 +90,25 @@ long type dumps shortened.
   (B7i), tuple unpacking (B7j), and an unannotated name bound in both branches
   and used afterwards (A8).
 
+### gtfn
+
+gtfn agrees with `itir_python` on 19 of the 24 probes that reach execution,
+including the five failures that come from the shared lowering (A7, B4, B5b,
+B5c, C3), float division by zero, `int64` overflow and `~` on a Python
+`True`. It differs on five:
+
+| Probe | Embedded and `itir_python` | gtfn |
+|---|---|---|
+| D1c, `(-7 / 2) * 2` on `int64` | `-7` (float quotient) | `-6` (truncating integer division) |
+| D2a, `//` on `int64` | Python's floor result | `CompilationError`: the generated C++ does not compile. The gtfn code generator has no entry for `floordiv`; the cause is inferred from the source, the compiler message was not kept |
+| D2b, `%` with negative operands | `[1, 1, -1, -1]` (sign of the divisor, as Python) | `[1, -1, 1, -1]` (sign of the dividend, as C++) |
+| D3b, `//` by zero | `0` | `CompilationError`, as D2a |
+| D7, `2 ** -1` on `int64` | `ValueError` | `0`, with no error |
+
+Direct writes of integer `/` agree on all three paths (D1), because the float
+quotient is truncated toward zero on write; the difference only shows when the
+quotient is used first.
+
 ## Consequences for the plan
 
 1. **E4 changes character.** It is not a new feature on every path: it turns
@@ -99,10 +120,11 @@ long type dumps shortened.
    make both paths agree.
 4. **The verdict protocol is justified by observation.** Seven probes end in a
    crash on at least one path: C1, C2a, C2b, C3, B4, B5b and B5c.
-5. **The edge-case list (E6) changes.** `//` and `%` agree with Python on the
-   two tested paths and need a gtfn probe before a rule is written. Integer
-   division by zero returning `0`, and integer `/` computing a float under an
-   integer static type, are added.
+5. **The edge-case list (E6) changes.** `//` and `%` agree with Python on
+   embedded and `itir_python`; on gtfn `//` does not compile and `%` follows
+   C++. Integer division by zero returning `0`, integer `/` computing a float
+   under an integer static type on two paths and truncating on gtfn, and
+   integer `**` with a negative exponent are added.
 6. **Attribution tests have a first target:** the diagnostic in B7e.
 
 ## gt4py: full results
@@ -111,62 +133,62 @@ long type dumps shortened.
 means the probe has no `run` function or did not reach that stage. Values are
 shown as `(values, dtype)`.
 
-| Id | What is checked | Decoration | Embedded | `itir_python` |
-|---|---|---|---|---|
-| A1 | Scalar function with an annotated scalar local, called from a field operator | ok | ([10.0, 11.0, 12.0], 'float64') | ([10.0, 11.0, 12.0], 'float64') |
-| A2 | `if`/`else` on a scalar bool with a return in every branch | ok | ([4.0, 5.0, 6.0], 'float64') | ([4.0, 5.0, 6.0], 'float64') |
-| A3 | `not`, comparison and conditional expression on scalars | ok | ([7.0, 8.0, 9.0], 'float64') | ([7.0, 8.0, 9.0], 'float64') |
-| A4 | Tuple parameter indexed with a literal | ok | ([6.0, 7.0, 8.0], 'float64') | ([6.0, 7.0, 8.0], 'float64') |
-| A5 | Module-level data-only dataclass: construction and field access | ok | ([6.0, 7.0, 8.0], 'float64') | ([6.0, 7.0, 8.0], 'float64') |
-| A6 | Scalar core used as a scan body | ok | ([1.0, 0.0, 3.0], 'float64') | ([1.0, 0.0, 3.0], 'float64') |
-| A7 | `int` parameters with same-type arithmetic and no literals; the Python int `3` is passed | ok | ([7, 8, 9], 'int64') | DSLError: Invalid call to 'use'. Invalid call to function of type 'FieldOperatorType(… |
-| A7b | As A7, passing `np.int64(3)` for the `int` parameter | ok | ([4, 5, 6], 'int64') | ([4, 5, 6], 'int64') |
-| A7c | As A7, passing the Python int `2**40` for the `int` parameter | ok | ([1099511627777, 1099511627778, 1099511627779], 'int64') | ([1099511627777, 1099511627778, 1099511627779], 'int64') |
-| A8 | gt4py style: unannotated name bound in both branches, used after the `if` | ok | — | — |
-| A9 | Local annotated with the gt4py dtype name `float64` instead of `float` | ok | — | — |
-| B1a | E1: `and` on scalar bools | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: logical operators `and`, `or`. | — | — |
-| B1b | E1: `or` on scalar bools | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: logical operators `and`, `or`. | — | — |
-| B1c | `&` on scalar bools (gt4py's connective; not PurePy) | ok | — | — |
-| B2 | E2: bare declaration `y: float`, then one assignment per branch | DSLError: Variable declaration without assignment is not allowed. | — | — |
-| B3a | E3: `x + 1` with `x: int` | DSLError: Could not promote 'int64' and 'int32' to common type in call to '+'. | — | — |
-| B3b | E3: `x + 1` with `x: int32` | ok | — | — |
-| B3c | E3: `x + 1` with `x: float` (PurePy accepts through int <: float) | DSLError: Could not promote 'float64' and 'int32' to common type in call to '+'. | — | — |
-| B3d | E3: `a + 1` with an int64 field | DSLError: Could not promote 'Field[[I], int64]' and 'int32' to common type in call to '+'. | — | — |
-| B3e | E3: `x + 1.0` with `x: float32` | DSLError: Could not promote 'float32' and 'float64' to common type in call to '+'. | — | — |
-| B4 | E4: undecorated function as callee | ok | ([7.0, 8.0, 9.0], 'float64') | EveValueError: Symbols {SymbolRef('helper')} not found. |
-| B5a | E5: scalar-parameter operator called with a field inside a field operator | DSLError: Invalid argument types in call to 'core'. … | — | — |
-| B5b | E5: scalar-parameter operator called from Python with a field argument | ok | ([2.0, 4.0, 6.0], 'float64') | AssertionError:  |
-| B5c | Scalar-returning operator called from Python with scalars, writing a field | ok | ([6.0, 6.0, 6.0], 'float64') | AssertionError:  |
-| B6 | Module-qualified builtin call `gtx.where(...)` | DSLError: Functions can only be called directly. | — | — |
-| B7a | Construct in a scalar function body: `assert` statement | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: 'assert' statement. | — | — |
-| B7b | Construct in a scalar function body: `match` statement | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: 'match' statement. | — | — |
-| B7c | Construct in a scalar function body: lambda | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: 'lambda' expression. | — | — |
-| B7d | Construct in a scalar function body: list comprehension | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: list comprehension. | — | — |
-| B7e | Construct in a scalar function body: nested `def` | MissingParameterAnnotationError (DSLError): Parameter 'v' is missing type annotations. | — | — |
-| B7f | Construct in a scalar function body: augmented assignment | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: 'ast.AugAssign'. | — | — |
-| B7g | Construct in a scalar function body: `while` loop | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: 'while' loop. | — | — |
-| B7h | Construct in a scalar function body: chained comparison | DSLError: Comparison chains are not allowed. Please replace 0.0 < x < 1.0 by (0.0 < x) & (x < 1.0) | — | — |
-| B7i | Construct in a scalar function body: rebinding a name (SSA style; PurePy rejects) | ok | — | — |
-| B7j | Construct in a scalar function body: tuple unpacking assignment | ok | — | — |
-| B8a | `int / int` on scalars annotated as returning `int` | ok | — | — |
-| B8b | `int / int` on scalars annotated as returning `float` | DSLError: Annotated return type does not match deduced return type: annotation is 'float64', got 'int64'. | — | — |
-| C1 | Chained assignment `b = c = a` | AssertionError:  | — | — |
-| C2a | Local annotated with `Field[Dims[I], float64]` | NameError: name 'Dims' is not defined | — | — |
-| C2b | Local annotated with a module-prefixed dtype `gtx.float64` | NameError: name 'gtx' is not defined | — | — |
-| C3 | Parent and child operators capture the same name with unequal values | ok | ([3.0, 4.0, 5.0], 'float64') | NotImplementedError: Using closure vars with same name but different value across functions is not implemented yet. Collisions: 'factor'. |
-| D1 | Integer `/` on int64 fields: static type and computed values | ok | ([3, -3, 0], 'int64') | ([3, -3, 0], 'int64') |
-| D1c | Integer `/` used before the write: `(a / b) * 2` with -7 and 2 (-6: truncated quotient; -7: float quotient) | ok | ([7, -7, 1], 'int64') | ([7, -7, 1], 'int64') |
-| D1b | Integer `/` on int64 fields annotated as returning a float64 field | DSLError: Annotated return type does not match deduced return type: annotation is 'Field[[I], float64]', got 'Field[[I], int64]'. | — | — |
-| D2a | `//` with negative operands (Python: [3, -4, -4, 3]) | ok | ([3, -4, -4, 3], 'int64') | ([3, -4, -4, 3], 'int64') |
-| D2b | `%` with negative operands (Python: [1, 1, -1, -1]) | ok | ([1, 1, -1, -1], 'int64') | ([1, 1, -1, -1], 'int64') |
-| D3a | Float division by zero (Python raises ZeroDivisionError) | ok | ([inf, -inf, nan], 'float64') | ([inf, -inf, nan], 'float64') |
-| D3b | Integer floor division by zero (Python raises ZeroDivisionError) | ok | ([0, 0, 0], 'int64') | ([0, 0, 0], 'int64') |
-| D4 | int64 overflow: (2**63 - 1) + 1 (Python: 9223372036854775808) | ok | ([-9223372036854775808], 'int64') | ([-9223372036854775808], 'int64') |
-| D5 | C6: `~b` with a Python `True` passed for a zero-dimensional bool field (Python: ~True == -2) | ok | True | False |
-| D6a | C6: `not` on a scalar bool | ok | — | — |
-| D6b | C6: `not` on a bool field | ok | TypeError: The truth value of a Field is ambiguous. For one element Fields use '.as_scalar()'. | ([False, True, False], 'bool') |
-| D6c | C6: `~` on a scalar bool inside an operator (Python: ~True == -2) | ok | ([True, False, True], 'bool') | ([True, False, True], 'bool') |
-| D7 | C5: int64 field `**` int64 field with a negative exponent (Python: 2 ** -1 == 0.5) | ok | ValueError: Integers to negative integer powers are not allowed. | ValueError: Integers to negative integer powers are not allowed. |
+| Id | What is checked | Decoration | Embedded | `itir_python` | gtfn |
+|---|---|---|---|---|---|
+| A1 | Scalar function with an annotated scalar local, called from a field operator | ok | ([10.0, 11.0, 12.0], 'float64') | ([10.0, 11.0, 12.0], 'float64') | ([10.0, 11.0, 12.0], 'float64') |
+| A2 | `if`/`else` on a scalar bool with a return in every branch | ok | ([4.0, 5.0, 6.0], 'float64') | ([4.0, 5.0, 6.0], 'float64') | ([4.0, 5.0, 6.0], 'float64') |
+| A3 | `not`, comparison and conditional expression on scalars | ok | ([7.0, 8.0, 9.0], 'float64') | ([7.0, 8.0, 9.0], 'float64') | ([7.0, 8.0, 9.0], 'float64') |
+| A4 | Tuple parameter indexed with a literal | ok | ([6.0, 7.0, 8.0], 'float64') | ([6.0, 7.0, 8.0], 'float64') | ([6.0, 7.0, 8.0], 'float64') |
+| A5 | Module-level data-only dataclass: construction and field access | ok | ([6.0, 7.0, 8.0], 'float64') | ([6.0, 7.0, 8.0], 'float64') | ([6.0, 7.0, 8.0], 'float64') |
+| A6 | Scalar core used as a scan body | ok | ([1.0, 0.0, 3.0], 'float64') | ([1.0, 0.0, 3.0], 'float64') | ([1.0, 0.0, 3.0], 'float64') |
+| A7 | `int` parameters with same-type arithmetic and no literals; the Python int `3` is passed | ok | ([7, 8, 9], 'int64') | DSLError: Invalid call to 'use'. Invalid call to function of type 'FieldOperatorType(… | as `itir_python` |
+| A7b | As A7, passing `np.int64(3)` for the `int` parameter | ok | ([4, 5, 6], 'int64') | ([4, 5, 6], 'int64') | ([4, 5, 6], 'int64') |
+| A7c | As A7, passing the Python int `2**40` for the `int` parameter | ok | ([1099511627777, 1099511627778, 1099511627779], 'int64') | ([1099511627777, 1099511627778, 1099511627779], 'int64') | ([1099511627777, 1099511627778, 1099511627779], 'int64') |
+| A8 | gt4py style: unannotated name bound in both branches, used after the `if` | ok | — | — | — |
+| A9 | Local annotated with the gt4py dtype name `float64` instead of `float` | ok | — | — | — |
+| B1a | E1: `and` on scalar bools | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: logical operators `and`, `or`. | — | — | — |
+| B1b | E1: `or` on scalar bools | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: logical operators `and`, `or`. | — | — | — |
+| B1c | `&` on scalar bools (gt4py's connective; not PurePy) | ok | — | — | — |
+| B2 | E2: bare declaration `y: float`, then one assignment per branch | DSLError: Variable declaration without assignment is not allowed. | — | — | — |
+| B3a | E3: `x + 1` with `x: int` | DSLError: Could not promote 'int64' and 'int32' to common type in call to '+'. | — | — | — |
+| B3b | E3: `x + 1` with `x: int32` | ok | — | — | — |
+| B3c | E3: `x + 1` with `x: float` (PurePy accepts through int <: float) | DSLError: Could not promote 'float64' and 'int32' to common type in call to '+'. | — | — | — |
+| B3d | E3: `a + 1` with an int64 field | DSLError: Could not promote 'Field[[I], int64]' and 'int32' to common type in call to '+'. | — | — | — |
+| B3e | E3: `x + 1.0` with `x: float32` | DSLError: Could not promote 'float32' and 'float64' to common type in call to '+'. | — | — | — |
+| B4 | E4: undecorated function as callee | ok | ([7.0, 8.0, 9.0], 'float64') | EveValueError: Symbols {SymbolRef('helper')} not found. | EveValueError: Symbols {SymbolRef('helper')} not found. |
+| B5a | E5: scalar-parameter operator called with a field inside a field operator | DSLError: Invalid argument types in call to 'core'. … | — | — | — |
+| B5b | E5: scalar-parameter operator called from Python with a field argument | ok | ([2.0, 4.0, 6.0], 'float64') | AssertionError:  | AssertionError:  |
+| B5c | Scalar-returning operator called from Python with scalars, writing a field | ok | ([6.0, 6.0, 6.0], 'float64') | AssertionError:  | AssertionError:  |
+| B6 | Module-qualified builtin call `gtx.where(...)` | DSLError: Functions can only be called directly. | — | — | — |
+| B7a | Construct in a scalar function body: `assert` statement | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: 'assert' statement. | — | — | — |
+| B7b | Construct in a scalar function body: `match` statement | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: 'match' statement. | — | — | — |
+| B7c | Construct in a scalar function body: lambda | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: 'lambda' expression. | — | — | — |
+| B7d | Construct in a scalar function body: list comprehension | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: list comprehension. | — | — | — |
+| B7e | Construct in a scalar function body: nested `def` | MissingParameterAnnotationError (DSLError): Parameter 'v' is missing type annotations. | — | — | — |
+| B7f | Construct in a scalar function body: augmented assignment | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: 'ast.AugAssign'. | — | — | — |
+| B7g | Construct in a scalar function body: `while` loop | UnsupportedPythonFeatureError (DSLError): Unsupported Python syntax: 'while' loop. | — | — | — |
+| B7h | Construct in a scalar function body: chained comparison | DSLError: Comparison chains are not allowed. Please replace 0.0 < x < 1.0 by (0.0 < x) & (x < 1.0) | — | — | — |
+| B7i | Construct in a scalar function body: rebinding a name (SSA style; PurePy rejects) | ok | — | — | — |
+| B7j | Construct in a scalar function body: tuple unpacking assignment | ok | — | — | — |
+| B8a | `int / int` on scalars annotated as returning `int` | ok | — | — | — |
+| B8b | `int / int` on scalars annotated as returning `float` | DSLError: Annotated return type does not match deduced return type: annotation is 'float64', got 'int64'. | — | — | — |
+| C1 | Chained assignment `b = c = a` | AssertionError:  | — | — | — |
+| C2a | Local annotated with `Field[Dims[I], float64]` | NameError: name 'Dims' is not defined | — | — | — |
+| C2b | Local annotated with a module-prefixed dtype `gtx.float64` | NameError: name 'gtx' is not defined | — | — | — |
+| C3 | Parent and child operators capture the same name with unequal values | ok | ([3.0, 4.0, 5.0], 'float64') | NotImplementedError: Using closure vars with same name but different value across functions is not implemented yet. Collisions: 'factor'. | as `itir_python` |
+| D1 | Integer `/` on int64 fields: static type and computed values | ok | ([3, -3, 0], 'int64') | ([3, -3, 0], 'int64') | ([3, -3, 0], 'int64') |
+| D1c | Integer `/` used before the write: `(a / b) * 2` with -7 and 2 (-6: truncated quotient; -7: float quotient) | ok | ([7, -7, 1], 'int64') | ([7, -7, 1], 'int64') | ([6, -6, 0], 'int64') |
+| D1b | Integer `/` on int64 fields annotated as returning a float64 field | DSLError: Annotated return type does not match deduced return type: annotation is 'Field[[I], float64]', got 'Field[[I], int64]'. | — | — | — |
+| D2a | `//` with negative operands (Python: [3, -4, -4, 3]) | ok | ([3, -4, -4, 3], 'int64') | ([3, -4, -4, 3], 'int64') | CompilationError (GT4PyError) |
+| D2b | `%` with negative operands (Python: [1, 1, -1, -1]) | ok | ([1, 1, -1, -1], 'int64') | ([1, 1, -1, -1], 'int64') | ([1, -1, 1, -1], 'int64') |
+| D3a | Float division by zero (Python raises ZeroDivisionError) | ok | ([inf, -inf, nan], 'float64') | ([inf, -inf, nan], 'float64') | ([inf, -inf, nan], 'float64') |
+| D3b | Integer floor division by zero (Python raises ZeroDivisionError) | ok | ([0, 0, 0], 'int64') | ([0, 0, 0], 'int64') | CompilationError (GT4PyError) |
+| D4 | int64 overflow: (2**63 - 1) + 1 (Python: 9223372036854775808) | ok | ([-9223372036854775808], 'int64') | ([-9223372036854775808], 'int64') | ([-9223372036854775808], 'int64') |
+| D5 | C6: `~b` with a Python `True` passed for a zero-dimensional bool field (Python: ~True == -2) | ok | True | False | False |
+| D6a | C6: `not` on a scalar bool | ok | — | — | — |
+| D6b | C6: `not` on a bool field | ok | TypeError: The truth value of a Field is ambiguous. For one element Fields use '.as_scalar()'. | ([False, True, False], 'bool') | ([False, True, False], 'bool') |
+| D6c | C6: `~` on a scalar bool inside an operator (Python: ~True == -2) | ok | ([True, False, True], 'bool') | ([True, False, True], 'bool') | ([True, False, True], 'bool') |
+| D7 | C5: int64 field `**` int64 field with a negative exponent (Python: 2 ** -1 == 0.5) | ok | ValueError: Integers to negative integer powers are not allowed. | ValueError: Integers to negative integer powers are not allowed. | ([8, 0], 'int64') |
 
 ## PurePy: what was checked
 

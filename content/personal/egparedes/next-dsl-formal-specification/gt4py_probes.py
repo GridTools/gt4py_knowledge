@@ -692,6 +692,7 @@ def _describe(exc: BaseException) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--json", type=pathlib.Path)
+    parser.add_argument("--gtfn", action="store_true", help="also run on gtx.gtfn_cpu (needs CMake, Ninja, Boost)")
     parser.add_argument("prefixes", nargs="*")
     args = parser.parse_args()
 
@@ -699,6 +700,10 @@ def main() -> None:
     import gt4py
     import gt4py.next as gtx
 
+    backends = [("embedded", None), ("itir_python", gtx.itir_python)]
+    if args.gtfn:
+        backends.append(("gtfn", gtx.gtfn_cpu))
+    columns = ["id", "claim", "decorate"] + [label for label, _ in backends]
     results = []
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
@@ -709,20 +714,20 @@ def main() -> None:
                 continue
             name = f"probe_{pid}"
             (root / f"{name}.py").write_text(src)
-            record = {"id": pid, "claim": claim, "decorate": "ok", "embedded": "", "itir_python": ""}
+            record = {"id": pid, "claim": claim, "decorate": "ok", **{label: "" for label, _ in backends}}
             try:
                 module = importlib.import_module(name)
             except Exception as exc:
                 record["decorate"] = _describe(exc)
             else:
                 if hasattr(module, "run"):
-                    for label, backend in (("embedded", None), ("itir_python", gtx.itir_python)):
+                    for label, backend in backends:
                         try:
                             record[label] = repr(module.run(backend))
                         except Exception as exc:
                             record[label] = _describe(exc)
             results.append(record)
-            cells = [record[k].replace("|", "\\|") for k in ("id", "claim", "decorate", "embedded", "itir_python")]
+            cells = [record[k].replace("|", "\\|") for k in columns]
             print("| " + " | ".join(cells) + " |", flush=True)
 
     if args.json:
