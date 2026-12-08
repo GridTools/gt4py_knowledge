@@ -270,8 +270,9 @@ class CartesianAxisIndex(AnyCartesianAxisIndex):
     ...                                        # a *declared* axis; `Staggered` takes these
 
 
-class LocalDimensionIndex(DimensionIndex):     # kind is LOCAL; a subclass with another kind
-    ...                                        #   is an error. A plain dimension: no owner,
+class LocalDimensionIndex(DimensionIndex):     # a declaration base, not a dimension; kind is
+    ...                                        #   LOCAL, a subclass with another kind is an
+                                               #   error. A local dimension is plain: no owner,
                                                #   sharers, counts or size (ADR 0031)
 
 
@@ -391,8 +392,8 @@ stated as rules:
    in a qualname is rejected at class creation (for dimensions and connectivities): a
    tag is the qualified name, which must name one declaration. A plain call of the
    metaclass is rejected too, as a guard against accidents. A dimension subclasses
-   exactly one of `DimensionIndex` and `CartesianAxisIndex`, which are not dimensions
-   themselves: deriving from another dimension or mixing in another class is a
+   exactly one of `DimensionIndex`, `CartesianAxisIndex` and (from #2907)
+   `LocalDimensionIndex`, which are not dimensions themselves: deriving from another dimension or mixing in another class is a
    `TypeError`, a base class is rejected where a dimension is expected (a `Domain`
    over one is a `ValueError`), and `kind` cannot be changed after the declaration. The body
    of a dimension class is empty apart from a docstring and `kind`, since a class
@@ -929,8 +930,8 @@ ranges, the printed-IR round trip and the `cartesian_shift` helper), GridTools/g
 (`connectivities-as-types-1-preparation`: open bounds for named slices), GridTools/gt4py#3088
 (`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`) and
 GridTools/gt4py#3092 (`connectivities-as-types-dace-preparation`: connectivity keys for
-the DaCe bindings). All four are re-implemented on #2899. This note follows #2899 at `d8cb22a25`
-and the PRs above it at #2907 `cae914251`, #2910 `3a7fc11a2` and #2912 `03f9b7ddc`:
+the DaCe bindings). All four are re-implemented on #2899. This note follows #2899 at `245edaed5`
+and the PRs above it at #2907 `ac6ee3fb9`, #2910 `10c99c956` and #2912 `1b46ecedf`:
 
 | PR | Branch | What |
 | --- | --- | --- |
