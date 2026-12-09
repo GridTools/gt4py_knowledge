@@ -152,7 +152,7 @@ what is one idea — *a mapping between two index spaces, plus a name for it*.
 | --- | --- | --- |
 | `Index` | a dimension is a subclass, an index along it an instance (ADR 0030); the root — mesh locations, axes and local dimensions are all subclasses, so every `type[Index]` annotation at the Python edge keeps its meaning | `Dimension` instances |
 | `DimensionDefinition` | an immutable, interned value naming a dimension class (module, qualname, `kind`, whether it is a Cartesian axis, staggered base); what type specifications, the IR and the backends carry instead of the class (see [Identity](#identity-is-the-qualified-python-name)) | `Dimension` instances below the frontend |
-| `IndexRange` | a range on a dimension, `KDim.at(0, 10)`; a point is an index, `KDim(3)`. `field[KDim(5):KDim(10)]` is slice syntax for a range | `DimensionRange`, and `NamedIndex` for a point (#3097 renames them `IndexRange` and `Index`, and #2899 then makes `Index` the root dimension class) |
+| `IndexRange` | a range on a dimension, `KDim.at(0, 10)`; a point is an index, `KDim(3)`. `field[KDim(5):KDim(10)]` is slice syntax for a range | `DimensionRange`, and `NamedIndex` for a point (#3097 renamed them `IndexRange` and `Index`, and #2899 then makes `Index` the root dimension class) |
 | `CartesianIndex(AnyCartesianIndex)` | a **declared Cartesian axis**: an index space with integer index arithmetic and exactly one staggered partner (see [Cartesian axis dimensions](#cartesian-axis-dimensions)). `AnyCartesianIndex` is either cell class of such an axis, declared or derived | — (new; today `kind != LOCAL` is the nearest approximation, and it does not separate a Cartesian axis from a mesh location) |
 | `Staggered[D: CartesianIndex]` | the axis's derived partner, at the half-integer positions of `D`; a real class, built once when `D` is declared (see [`Staggered[D]`](#staggeredd)) | the `_Staggered` name prefix |
 | `LocalDimensionIndex(Index)` | a local dimension: **owned** (declared nested in, or adopted by, its connectivity), or **owner-less** (optionally with `size=n`, which sets `max_neighbors = min_neighbors = n`); carries the neighbor counts | `Dimension(..., kind=LOCAL)`, `_CONST_DIM` |
@@ -582,7 +582,7 @@ of [Cartesian axis dimensions](#cartesian-axis-dimensions).
   is declared) — the one tag that is not a qualified name. Its grammar, pickling
   and fingerprinting through the base are in [[shared/connectivities-as-types/connectivities-as-types_identity|the identity appendix]].
 - **Backends.** gtfn emits the staggered tag as a C++ alias of its base tag
-  (`_add_staggered_aliases`), since its shift primitive can offset along an
+  (in `_collect_tag_definitions`), since its shift primitive can offset along an
   axis but not rename it. DaCe names map variables by the base
   (`as_non_staggered` in `get_map_variable`), so map fusion sees one
   iteration space for a field and its staggered counterpart.
@@ -886,22 +886,21 @@ shifts lower with the offset's own tag, shift lowering is type-driven so
 module-qualified offsets (`a(mod.V2E)`) work, and a regression matrix
 {shift, `neighbor_sum`} × {tag ≠ variable name, tag ≠ local-dimension name}
 guards it. The rest is a stack of four GridTools/gt4py PRs, each meant to be
-green in CI on its own and based on the previous one, #2899 on GridTools/gt4py#3097
-(`connectivities-as-types-1c-index-names`, open: `NamedIndex` → `Index`, `DimensionRange` →
-`IndexRange`, `FiniteDimensionRange` → `FiniteIndexRange`, `DimensionSlice` → `IndexSlice` and
-`dimension_range()` → `index_range()`), which is on `main`. Four preparation PRs, now squash-merged into `main`, came first, in order:
+green in CI on its own and based on the previous one, #2899 on `main`. Five preparation PRs, now squash-merged into `main`, came first, in order:
 GridTools/gt4py#3091 (`connectivities-as-types-0-common-cleanups`: readable infinite
 ranges, the printed-IR round trip and the `cartesian_shift` helper), GridTools/gt4py#3087
 (`connectivities-as-types-1-preparation`: open bounds for named slices), GridTools/gt4py#3088
-(`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`) and
+(`connectivities-as-types-1b-mechanical-renames`: `NamedRange` → `DimensionRange`),
 GridTools/gt4py#3092 (`connectivities-as-types-dace-preparation`: connectivity keys for
-the DaCe bindings). This note follows #3097 at `f00a88798` and #2899 at `983519d68`. #2907 and the PRs above it
+the DaCe bindings) and GridTools/gt4py#3097 (`connectivities-as-types-1c-index-names`:
+`NamedIndex` → `Index`, `DimensionRange` → `IndexRange`, `FiniteDimensionRange` →
+`FiniteIndexRange`, `DimensionSlice` → `IndexSlice` and `dimension_range()` → `index_range()`). This note follows #2899 at `9dc2064d8`. #2907 and the PRs above it
 have been re-implemented on #2899 since; their rows below, and the sections on
 connectivities and local dimensions, still describe their earlier design:
 
 | PR | Branch | What |
 | --- | --- | --- |
-| A: GridTools/gt4py#2899 | `connectivities-as-types-2-dimension-classes` | `feat[next]`: a concrete dimension is a class identified by its qualified name (ADR 0030); `DimensionDefinition` values below the frontend, also in `AxisLiteral`, so nothing is imported from a tag; `codegen_name`; `CartesianIndex` / `AnyCartesianIndex` (both exported from `gtx`) and `Staggered[D: CartesianIndex]`, with `__add__`/`__sub__` restricted to an axis statically and at runtime; `Dimension.at`; dimension classes equal by definition and pickled as definitions (`synthesize_dimension`); a dimension subclasses exactly one of `Index` and `CartesianIndex`, and its `kind` is fixed at declaration; the point type (`NamedIndex`, `Index` on #3097) and the dimension half of the mypy plugin removed, a point being an instance such as `KDim(3)`; `DimensionIndex` → `Index`, `CartesianAxisIndex` → `CartesianIndex` and `DimensionSelection` → `IndexSelection` after #3097; mypy typing case `cartesian_axis_levels`; a private `_ConstListDim` per backend (still of kind `LOCAL`) replaces the `_CONST_DIM` aliases; offset tag = local dimension tag = provider key in the tree |
+| A: GridTools/gt4py#2899 | `connectivities-as-types-2-dimension-classes` | `feat[next]`: a concrete dimension is a class identified by its qualified name (ADR 0030); `DimensionDefinition` values below the frontend, also in `AxisLiteral`, so nothing is imported from a tag; `codegen_name`; `CartesianIndex` / `AnyCartesianIndex` (both exported from `gtx`) and `Staggered[D: CartesianIndex]`, with `__add__`/`__sub__` restricted to an axis statically and at runtime; `Dimension.at`; dimension classes equal by definition and pickled as definitions (`synthesize_dimension`); a dimension subclasses exactly one of `Index` and `CartesianIndex`, and its `kind` is fixed at declaration; the point type (`NamedIndex`, then `Index` after #3097) and the dimension half of the mypy plugin removed, a point being an instance such as `KDim(3)`; `DimensionIndex` → `Index`, `CartesianAxisIndex` → `CartesianIndex` and `DimensionSelection` → `IndexSelection` after #3097; mypy typing case `cartesian_axis_levels`; a private `_ConstListDim` per backend (still of kind `LOCAL`) replaces the `_CONST_DIM` aliases; offset tag = local dimension tag = provider key in the tree |
 | B: GridTools/gt4py#2907 | `connectivities-as-types-3-neighbor-connectivity` | `feat[next]`: `NeighborConnectivity[Domain, Codomain]`, `LocalDimensionIndex` (and `DimensionKind.LOCAL` removed: a local's `kind` is `None`, localness comes from `common.is_local_dimension`, and `order_dimensions` ranks horizontal/local/vertical explicitly), `check_neighbor_table`, `local_dimension_of`, declaration fingerprinting; usable in the DSL; shared local dimensions, in the declarations and in the backends (`connectivity_key_over`, DaCe `local_dimension_size`); `NeighborTableType` and `ts.ShiftType`; pyright in the typing nox session, with `reportUnnecessaryTypeIgnoreComment: error` so a rejection that stops firing fails the run; ADR 0031 (planned number) |
 | C: GridTools/gt4py#2910 | `connectivities-as-types-6-class-keyed-providers` | `feat[next]!`: the tree and docs declare connectivities as classes; class-keyed offset providers with `check_offset_provider` at every entry point; `FieldOffset` removed; `as_offset(dim, field)` restricted to an `AnyCartesianIndex`; `table_types` replaces `offset_provider_type`; migration script |
 | D: GridTools/gt4py#2912 | `connectivities-as-types-8-typed-positions` | `refactor[next]`: `MultiDimensionIndex` and typed embedded positions |
