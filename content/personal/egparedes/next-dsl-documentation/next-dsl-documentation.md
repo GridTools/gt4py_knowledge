@@ -110,13 +110,13 @@ chronology is in the
 These notes have their own baselines and adoption states. Their proposed changes
 must not be silently folded into this implementation snapshot.
 
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]]
+- [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]]
   replaces string-tag `FieldOffset` declarations/provider keys and value-based
   dimension identity with typed declarations and nominal identity. That conflicts
   with the snapshot's `(name, kind)` dimension identity and current string-provider
   model. The note reports an implementation stack; this snapshot does not assert
   those changes are present at its baseline. It supersedes the earlier
-  [[shared/dimensions-as-types|Dimensions as types]] proposal, whose class-based
+  [Dimensions as types](https://github.com/GridTools/gt4py_knowledge/blob/main/content/archive/dimensions-as-types.md) proposal, whose class-based
   declaration syntax is also absent from this snapshot.
 - [[personal/egparedes/mesh-field-design-space/mesh-field-design-space|Meshes, dimensions and fields]]
   explores typed relations over a rank-local mesh, a logical mesh with runtime

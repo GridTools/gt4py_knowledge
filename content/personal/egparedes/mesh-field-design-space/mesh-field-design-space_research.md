@@ -42,8 +42,8 @@ status: draft
 
 | Note | What it contributes | Constraints and stances it records |
 | --- | --- | --- |
-| [[personal/egparedes/connectivities-as-types/connectivities-as-types\|Connectivities as types]] | Nominal dimension classes, identified by qualified name. `NeighborConnectivity[Domain, Codomain]` declarations with a nested `Local`. A table bound per call and checked at the boundary. `Staggered[D]` on a declared Cartesian axis. | Four strings that had to agree (tag, variable, local dimension, provider key). Counts and skip-value presence are mesh- and configuration-dependent, so they are taken from the bound table. |
-| [[personal/egparedes/connectivities-as-types/connectivities-as-types_dependent-typing\|Dependent-typing appendix]] | The theoretical base: `Fin`, Π, Σ, refinements, evidence, enumeration, parameter vs index, validating at the boundary. | gt4py takes the "middle road": brands, validated constructors, checks at the boundary. |
+| [[shared/connectivities-as-types/connectivities-as-types\|Connectivities as types]] | Nominal dimension classes, identified by qualified name. `NeighborConnectivity[Domain, Codomain]` declarations with a nested `Local`. A table bound per call and checked at the boundary. `Staggered[D]` on a declared Cartesian axis. | Four strings that had to agree (tag, variable, local dimension, provider key). Counts and skip-value presence are mesh- and configuration-dependent, so they are taken from the bound table. |
+| [[shared/connectivities-as-types/connectivities-as-types_dependent-typing\|Dependent-typing appendix]] | The theoretical base: `Fin`, Π, Σ, refinements, evidence, enumeration, parameter vs index, validating at the boundary. | gt4py takes the "middle road": brands, validated constructors, checks at the boundary. |
 | [[personal/havogt/dependent-local-dimensions/dependent-local-dimensions\|Dependent local dimensions]] | Chained connectivities. Path (LIFO) vs forest (leaf rule); forest slots require `Local[C, P]` ancestry and reparenting. | Reduction order matters operationally (streaming, gathered masks). At most one live local dimension today. |
 | [[personal/havogt/dimension-generic-fields/dimension-generic-fields\|Generic dimensions and staggering]] | Dimension `TypeVar`/`TypeVarTuple`; per-rank and per-position overloads for replacing a dimension wherever it occurs; `Dual[X]` via decorator overloads. | 4 generic vs 14 concrete operators on the shallow-water C-grid kernel: staggering without dimension genericity is a regression. |
 | [[personal/havogt/mesh-and-first-class-halos/mesh-and-first-class-halos\|Mesh with first-class halos]] | A V/E/C vocabulary. Multi-hop relations as compositions that are kept materialized. Halo depth as a symbolic relation closure. Ownership triple plus execution classes. Exchange placement as forward dataflow. | Three causes of skip values: pentagons, LAM boundary, halo edge of reach. Neighbor order is load-bearing. "Keep the vertical out of the mesh". |
@@ -55,7 +55,7 @@ status: draft
 | [[knowledge/software-engineering/principles\|Working principles]] | Deep modules, DRY, making implicit concepts explicit, bounded contexts and anticorruption layers. | Red flags: information leakage, buried rules, unexamined constraints. |
 
 Two source distinctions require care: the
-[[personal/egparedes/connectivities-as-types/connectivities-as-types_staggering|staggering appendix]]
+[[shared/connectivities-as-types/connectivities-as-types_staggering|staggering appendix]]
 §1 conflates directional edge families with physical N/T components; FD-syntax
 §3.3 links the families indirectly, whereas §7.1 defines N/T explicitly.
 The main note separates direction, quantity, side/degree and sampling. Its core
@@ -229,7 +229,7 @@ From the ICON4Py surveys appended to the mesh and boundary-condition notes:
 - **Locations**: UGRID names entity placement (node/edge/face), which can correspond
   to primal degrees; SGRID names product staggering via per-axis **bit vectors**.
   Neither alone determines cochain side, quantity or point/integrated representation
-  (see [[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|the conventions appendix]]
+  (see [[shared/connectivities-as-types/connectivities-as-types_conventions|the conventions appendix]]
   and main C).
 
 ### 5.2 CF-1.13
@@ -275,13 +275,13 @@ From the ICON4Py surveys appended to the mesh and boundary-condition notes:
 ### 6.1 Where the idea appears
 
 **In this knowledge base:**
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types_conventions|Conventions appendix]]
+- [[shared/connectivities-as-types/connectivities-as-types_conventions|Conventions appendix]]
   §5: stated outright, with UGRID/SGRID's per-variable `mesh=`/`grid=` as the precedent.
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types|Connectivities as types]],
+- [[shared/connectivities-as-types/connectivities-as-types|Connectivities as types]],
   *Binding model* ("one table per declaration per binding context") and open
   question 2 (the multi-table case): the design choice that leaves a field without
   a mesh, and its consequence.
-- [[personal/egparedes/connectivities-as-types/connectivities-as-types_dependent-typing|Dependent-typing appendix]]
+- [[shared/connectivities-as-types/connectivities-as-types_dependent-typing|Dependent-typing appendix]]
   §7 (parameter or index, brands) and "Same type ⇒ same table" (mixing meshes is out
   of scope and would need a mesh-level brand).
 - [[personal/havogt/mesh-and-first-class-halos/mesh-and-first-class-halos|Mesh proposal]]:
