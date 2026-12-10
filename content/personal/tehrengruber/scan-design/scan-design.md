@@ -1097,12 +1097,14 @@ inclusive with `if level == K(0): return v`. Choosing one loses nothing; the
 choice decides where a first level that differs from the body is written: in
 the `init` (exclusive) or in a branch of the body (inclusive). Literature and
 sources: [[personal/tehrengruber/scan-design/scan-discussion|scan discussion]],
-TODO 1.
+30 Oct, TODO 1.
 
-Decision (25 Nov): both variants stay in the frontend for now. The carry
+**Decision (25 Nov):** both variants stay in the frontend for now. The carry
 annotation selects the variant (`KView` carry: exclusive; plain carry:
-inclusive, see "kview in the carry"). Reductions (`fold=True`, B1–B4) keep the
-inclusive reading in any case: nothing is written, the init is the identity.
+inclusive, see "kview in the carry"). Folds (`fold=True`, B1–B4) are always
+inclusive: only the final carry is returned, so the body must run on every level
+including the first. The init is the carry before level 0 (B2: `(inf, K(0))`),
+never an output level.
 
 #### What each variant needs
 
@@ -1208,10 +1210,10 @@ For a `KView[float, m]` carry with `m > 1` or a tuple carry the implicit paramet
   - `m`-level and tuple inits cannot be named
   - an expression parser is needed if expressions are allowed
 
-#### Option 4: body decorator and a `scan` builtin (BC Option 1, second form):
+#### Option 4: body decorator and a `scan` builtin (the form used in Boundary conditions, Option 1):
 
 ```python
-@scalar_operator  # name open, see below
+@scan_pass  # name open, see below
 def _interior(out: KView[float], x: KView[float]) -> float:
     return 0.5 * out[-1] + x[0]
 
@@ -1250,7 +1252,7 @@ F = frontend syntax, T = type system, L = lowering.
 | 3 string               | F: string -> implicit keyword parameter; expression parser if expressions are allowed. T: type from the carry annotation, no static checking. L: nothing.                           |
 | 4 decorator + `scan`   | F: body decorator (name open); `scan` builtin taking the body, its inputs, `init`, `axis`, `forward`, `range`. T: builtin typed from the body's signature (inputs, carry). L: nothing. |
 
-Decision (25 Nov): Option 4, JAX-scan style. Open: the name of the body
+**Decision (25 Nov):** Option 4, JAX-scan style. Open: the name of the body
 decorator. Candidates:
 
 - `scalar_operator`: says what the body is, a per-level function on scalars
@@ -1260,10 +1262,13 @@ decorator. Candidates:
 - `scan_pass`, `scan_body`: say what the body is for; not reusable outside a
   scan.
 
-Recommendation: `scalar_operator`. For the builtin, one `scan` suffices: the
-inclusive or exclusive variant follows the carry annotation (`KView` carry:
-exclusive). Separate names `scan_exclusive`/`scan_inclusive` (as in Boundary
-Conditions, Option 1) only if the variant should be visible at the call.
+Recommendation: `scan_pass`, the name havogt's PR stack uses for the body
+(`scan(scan_pass, ...)(args)` in [gt4py#3065][gt4py/scan/1]; there the pass is a
+plain `@field_operator`, so only the name carries over). `scalar_operator` is
+the alternative. For the builtin, one `scan` suffices: the inclusive or
+exclusive variant follows the carry annotation (`KView` carry: exclusive).
+Separate names `scan_exclusive`/`scan_inclusive` (as in Boundary Conditions,
+Option 1) only if the variant should be visible at the call.
 
 ### Boundary conditions
 
@@ -1283,6 +1288,7 @@ def two_sided(x: Column, bottom: float, top: float) -> Column:
 @scan_pass
 def _interior(out: KView[float], x: KView[float]) -> float:
     return 0.5 * out[-1] + x[0]
+
 
 @field_operator
 def two_sided(x: IKField, bottom: float, top: float) -> IKField:
@@ -1333,7 +1339,7 @@ two_sided(x, bottom, top, grid_info)
   - needs a way to access the index inside the operator (see below)
 
 Note, from the frontend perspective: if we don't want the user to need to
-take care of keeping book of the iteration he is in, then the init value has
+keep track of the level they are on, then the init value has
 meaning when the scan is inclusive (meaning output of the scan pass is the
 output of the scan operator on the first level(s)).
 
@@ -1346,7 +1352,7 @@ F = frontend syntax, T = type system, D = domain/extent analysis, L = lowering.
 | 1 `init`         | The exclusive scan (F, T, D, L as in "Inclusive vs. exclusive") plus a runtime init (one of the four options above). D: `range=` for the body's sub-range. Two-sided: `concat_where` + `interior(Koff[-1])` outside (composition.1), or `end=` (A1.4).                                                                                                                      |
 | 2 `if`-condition | F: index access (one of the two options below); `if` on index conditions; `init` optional. T: index type `K`, end anchor. D: guard-refined extents (`out[-1]` under `level != K(0)`). L: the k-loop must be split into one branch-free loop per region of the index conditions (level 0, interior, last level), as GridTools intervals do; this must be guaranteed, not an optional optimization, else every interior level evaluates the boundary branches (A2 today). |
 
-Decision (25 Nov): Option 1 preferred.
+**Decision (25 Nov):** Option 1 preferred.
 
 ### Accessing index inside the operator
 
@@ -1444,7 +1450,7 @@ value, so both work for folds. The builtin is preferred because:
 - `index(K)` is also needed in field operators (`concat_where` regions,
   `K`-valued fields from `int32` as in C3), so one builtin covers all uses.
 
-Decision (25 Nov): Option 2, the `index` builtin. `fold` stays independent of
+**Decision (25 Nov):** Option 2, the `index` builtin. `fold` stays independent of
 the index access.
 
 ### Define scan output domain
@@ -1584,7 +1590,8 @@ Further cases: the muphys `_precip_and_t` carry, fluxes and fall speeds per
 species next to the outputs [icon4py/muphys/1]; B2–B4 folds, where the whole
 carry is non-output (`(best, k_best)`). The level counter is covered by the
 index builtin. See also the Fortran forms in
-[[personal/tehrengruber/scan-design/scan-discussion|scan discussion]], TODO 2.
+[[personal/tehrengruber/scan-design/scan-discussion|scan discussion]], 30 Oct,
+TODO 2.
 
 #### What each variant needs
 
@@ -1626,18 +1633,17 @@ tend, _ = _fall(q, sink, dt)  # the wrapper discards the carry-only slot
 
 #### Option 2: By type (current draft)
 
-`KView[T, m]` slots are outputs, their history is the carry; plain-typed
-slots are carry only. A2: `state: tuple[KView[float], bool]`.
+`KView[T, m]` slots are outputs, and their last `m` levels are the carry;
+plain slots are carry-only. A2: `state: tuple[KView[float], bool]`.
 
 - Advantages:
-  - no extra syntax, the annotation already distinguishes the two
-  - per slot the right init: exclusive for output slots, inclusive for carry
-    slots
+  - no extra syntax: the annotation already separates the two
+  - each slot gets the right init: exclusive for output slots, inclusive for
+    carry-only slots
 - Disadvantages:
-  - a slot that is written but never read back still needs a `KView`
-    annotation
-  - the output type of the scan is derived from the carry type, not visible
-    in the signature
+  - an output slot that is never read back still needs a `KView`
+  - the output type is derived from the carry type, not visible in the
+    signature
 
 #### Option 3: JAX style, `(carry, out)` return
 
@@ -1706,11 +1712,11 @@ F = frontend syntax, T = type system, L = lowering.
 | Option           | Needs                                                                                                                                                         |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1 tuple carry    | nothing (today).                                                                                                                                              |
-| 2 by type        | T: output type = the `KView` slots of the carry; per-slot init form. L: non-output slots kept in registers or k-caches, never materialized; output slots flushed. |
+| 2 by type        | T: output type = the carry's `KView` slots; per-slot init form. L: carry-only slots stay in registers or k-caches, never materialized; output slots flushed.  |
 | 3 `(carry, out)` | F: pair return, a plain tuple. T: return type is the pair `(c, b)`; the call's type is `(c, stacked b)`. L: as Option 2.                                     |
 | 4 `project=`     | F: decorator keyword taking a slot-selection lambda. T: output type = the projected slots. L: as Option 2.                                                   |
 
-Decision: Let's take the jax scan. It is compatible and easy. Might add a little boilerplate (we should investigate this), but this could be solved when needed.
+**Decision:** Let's take the jax scan. It is compatible and easy. Might add a little boilerplate (we should investigate this), but this could be solved when needed.
 
 ### Reductions
 
@@ -1718,8 +1724,8 @@ Open questions:
 - Do we need to be able to specify the range in the dimension we reduce over? If so we need to decide on a syntax? Slicing like in numpy or passing a range argument?
 - Reducing over everything would need forward domain analysis. In a first step we can just use explicit ranges. Let's look at what patterns we actually have.
 
-Decision:
-We take the jax reduce. sum etc. we can decide based on the availability of generics. Reinvestigate neighbor sum, it should have the same syntax.
+**Decision:** We take the jax reduce. sum etc. we can decide based on the availability of generics. Reinvestigate neighbor sum, it should have the same syntax.
 
 [icon4py/muphys/1]: https://github.com/C2SM/icon4py/blob/515763c3e42776c35a7751ce7173c412392dbec4/model/atmosphere/subgrid_scale_physics/muphys/src/icon4py/model/atmosphere/subgrid_scale_physics/muphys/implementations/graupel.py#L175
 [icon4py/muphys/2]: https://github.com/C2SM/icon4py/blob/515763c3e42776c35a7751ce7173c412392dbec4/model/atmosphere/subgrid_scale_physics/muphys/src/icon4py/model/atmosphere/subgrid_scale_physics/muphys/implementations/graupel.py#L64
+[gt4py/scan/1]: https://github.com/GridTools/gt4py/pull/3065
