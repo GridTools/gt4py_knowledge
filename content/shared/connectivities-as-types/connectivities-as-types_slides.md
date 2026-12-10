@@ -83,7 +83,7 @@ The class *contains* its local dimension and *is* its own provider key. Nothing 
 
 `tag = f"{cls.__module__}:{cls.__qualname__}"`
 
-- dimension classes with equal `DimensionDefinition`s are the same dimension: a re-run cell is no new dimension
+- one class per `DimensionDefinition`, compared by identity: a re-run cell returns the class it redeclares
 - below the frontend a dimension is a **`DimensionDefinition` value**: nothing is imported from a tag
 - a dimension pickles as its definition, so notebook dimensions reach compile workers; `<locals>` dimensions are rejected, and a redefined connectivity is a *different* connectivity
 - the IR names a connectivity by its `offset_tag` = its local dimension's tag, so shifts, reductions and sparse arguments find one table under **one** string
