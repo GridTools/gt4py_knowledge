@@ -87,6 +87,7 @@ horizontally parallel, i.e. the `scan_operator` model. Per column:
 | E1 extra dimension | one accumulator per species written out (`tot_cld_vi(:,:,iqv/iqc/iqi)`); 2-moment sedimentation is one subroutine call per particle type, one pass each (no fusion) | `mo_nwp_diagnosis.f90:1185-1189`, `mo_2mom_mcrph_processes.f90:5094` |
 | composition.1/2 Thomas | forward sweep writes `w` and the 2D helper `z_q` in one loop, back substitution a second loop reading `z_q`; `z_q` materialized | `mo_solve_nonhydro.f90:2386-2414` |
 | X1 double loop | `sedi_icon_core`: inner `DO ... kk = kk-1 ... EXIT` over the levels above, exit on `MAXVAL` over the vector; `CALL finish(... "not supported on GPU")` | `mo_2mom_mcrph_processes.f90` (`sedi_icon_core`) |
+| X4 departure-cell search | `upwind_vflux_ppm4gpu`: per level a `DO WHILE` search with data-dependent direction and trip count, then a sweep over `js` cells; the CPU twin does the same via index lists (see [[personal/tehrengruber/scan-design/scan-patterns#x4\|X4]]) | `mo_advection_vflux.f90`: `upwind_vflux_ppm4gpu` :1434-1726, `upwind_vflux_ppm` :726-1040 |
 
 Comparison with the design:
 

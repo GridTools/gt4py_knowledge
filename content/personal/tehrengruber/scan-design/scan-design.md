@@ -378,6 +378,15 @@ dense extra dimension — the scalar body only offers tuple unrolling, which exp
 
 writes at other levels with feedback, $O(K^2)$
 
+#### `no: dynamic index`
+
+a vertical gather at a *runtime* offset — the departure-cell search of the
+PPM advection (`upwind_vflux_ppm4gpu`): `jks` is data (sign of `w` picks the
+direction, `js` the accumulation length); GT4Py offsets are compile-time
+constants (`Koff[-1]`), there is no `Koff[js]`. See
+[[personal/tehrengruber/scan-design/scan-patterns#x4|X4]] for the full pattern
+and its four blockers.
+
 Classification:
 
 | Ex            | Pattern                       | Verdict                        | Workarounds / blocker                                                                                                                                  |
@@ -405,6 +414,7 @@ Classification:
 | X1            | X1 melting double loop        | ✗                              | [`no: scatter`](#no-scatter)                                                                                                                           |
 | X2            | X2 `while` over table         | poor readability & performance | [`compile-time unroll`](#compile-time-unroll) (all bins evaluated) or [`outside the DSL`](#outside-the-dsl)                                            |
 | X3            | X3 bounded window             | poor readability & performance | [`compile-time unroll`](#compile-time-unroll) ×M (field op) or [`delay line`](#delay-line) ×M                                                           |
+| X4            | X4 departure-cell search      | ✗                              | [`no: dynamic index`](#no-dynamic-index)                                                                                                                |
 
 
 
@@ -970,6 +980,26 @@ def box_flux(phi: Column, z: Column, v: Column, dt: float, m_max: int) -> Column
         z_low = np.minimum(z[lo : k + 1], z_up)
         out[k] = -np.sum(phi[lo : k + 1] * (z_up - z_low))
     return out
+```
+
+
+#### [[personal/tehrengruber/scan-design/scan-patterns#x4|X4]]
+
+```python
+# example X4
+def departure_cell(phi, cellmass, w):
+    cfl, iflx = np.zeros_like(w), np.zeros_like(w)
+    for k in range(1, phi.size):
+        step = 1 if w[k] > 0 else -1
+        mass, jks = w[k], (k if step > 0 else k - 1)
+        while abs(mass) >= cellmass[jks] and 0 <= jks + step < phi.size:  # blockers 1, 3
+            mass -= step * cellmass[jks]
+            jks += step
+            cfl[k] += step
+        for n in range(int(abs(cfl[k]))):  # blocker 4: trip count is data
+            j = k + n if step > 0 else k - 1 - n  # blocker 2: runtime offset
+            iflx[k] += step * phi[j] * cellmass[j]
+    return iflx, cfl
 ```
 
 
