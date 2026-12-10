@@ -28,10 +28,9 @@ statically meaningful.
 
 **`(name, kind)` value equality with an interning registry** (the design of
 [dimensions as types](https://github.com/GridTools/gt4py_knowledge/blob/main/content/archive/dimensions-as-types.md) and GridTools/gt4py#2844).
-Keeps independently declared same-named dimensions interchangeable and
-avoids the importability rule. Rejected because it decouples the Python
-type's identity from the IR's, needs a registry plus `copyreg` plus a custom
-fingerprint deconstructor to paper over that gap, and cannot give a nested
+Keeps independently declared same-named dimensions interchangeable.
+Rejected because same-named dimensions from two modules become one, it needs a
+name-keyed registry, and it cannot give a nested
 `V2E.Local` a unique name without further convention. See [[shared/connectivities-as-types/connectivities-as-types#identity-is-the-qualified-python-name|Identity]].
 
 **Integer type parameters for `max_neighbors`** (`LocalDimensionIndex[F: int, M: int]`).

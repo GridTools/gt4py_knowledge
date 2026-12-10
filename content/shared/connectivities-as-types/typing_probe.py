@@ -29,14 +29,14 @@ from collections.abc import Iterator, Mapping
 from types import MappingProxyType, get_original_bases
 
 
-class DimensionIndex(int): ...
+class Index(int): ...
 
 class LocalDimensionIndex(int): ...
 
-type MultiLevelDimensionIndex[D: DimensionIndex, L: LocalDimensionIndex] = tuple[D, *tuple[L, ...], L]   #  (V(0), LocalV_E(2))
+type MultiLevelDimensionIndex[D: Index, L: LocalDimensionIndex] = tuple[D, *tuple[L, ...], L]            #  (V(0), LocalV_E(2))
 
 
-class StaticMultiLevelMapping[D: DimensionIndex, L: LocalDimensionIndex, V](
+class StaticMultiLevelMapping[D: Index, L: LocalDimensionIndex, V](
     Mapping[MultiLevelDimensionIndex[D, L], V]
 ):
     """Read-only mapping fixed at class-definition time; one instance per class.
@@ -87,9 +87,9 @@ class StaticMultiLevelMapping[D: DimensionIndex, L: LocalDimensionIndex, V](
         return len(self._data)
 
 
-class V(DimensionIndex): ...
+class V(Index): ...
 
-class E(DimensionIndex): ...
+class E(Index): ...
 
 
 class V_E2E(StaticMultiLevelMapping[V, "V_E2E.Local", E], data={(0, 0): 1, (0, 1): 2}):

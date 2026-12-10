@@ -16,7 +16,7 @@ status: final
 
 ## 1. The `__add__` self-type costs two suppressions
 
-The last row of [[shared/connectivities-as-types/connectivities-as-types#cartesian-axis-dimensions|the core's table of checks that become static]] — `C + 1` and `V2E.Local + 1` — needs `__add__` declared with `cls: type[AnyCartesianAxisIndex]`.
+The last row of [[shared/connectivities-as-types/connectivities-as-types#cartesian-axis-dimensions|the core's table of checks that become static]] — `C + 1` and `V2E.Local + 1` — needs `__add__` declared with `cls: type[AnyCartesianIndex]`.
 Both checkers bind that signature correctly at every call site and both reject it
 at the *definition* site, with different diagnostics — mypy `[misc]` ("self"
 parameter missing for a non-static method), pyright
@@ -56,7 +56,7 @@ suppresses for its overload pairs.
   declaration *redefined* under the same tag (a re-run notebook cell) takes
   ownership over again rather than becoming a sharer, and the counts it repeats
   are then checked against the local dimension's own `size=`, not against what
-  the stale owner wrote. `ConstList` cannot be adopted: it belongs to no
+  the stale owner wrote. A constant list's dimension cannot be adopted: it belongs to no
   connectivity.
 - A connectivity can **share** another one's local dimension
   (`class C2CE(NeighborConnectivity[C, CE]): Local: typing.TypeAlias =
