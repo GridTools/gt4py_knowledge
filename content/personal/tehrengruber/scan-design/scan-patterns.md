@@ -109,6 +109,7 @@ new on at least one of them.
 | [X1](#x1) | $O(K^2)$ double loop, multi-level writes, feedback | —                      | —         | SHiELD melting                                |
 | [X2](#x2) | Data-dependent `while` over a table                | —                      | —         | `f_calc_rh_index`                             |
 | [X3](#x3) | Bounded window sub-reduce, no state                | none (window only)     | per level | COSMO boxtracking                             |
+| [X4](#x4) | Data-dependent departure-cell search               | —                      | per level | ICON PPM advection (`upwind_vflux_ppm4gpu`)     |
 
 The **carry today** column is how `scan_operator` must encode the pattern now,
 not a property of the pattern itself — the minimal forms below carry nothing
@@ -735,6 +736,57 @@ $\phi$: mass *and* number density) [cosmo/1]; the asymptotic-mixing-length
 walk — per level a *runtime*-bounded window sub-reduce, beyond X3's static
 bound (worst case $O(K^2)$) [pace/shield/11].
 
+### X4 {#x4} Data-dependent departure-cell search (dynamic vertical index)
+
+A per-level *search* over the vertical axis whose trip count, direction,
+target index and accumulation length are all data. The minimal form is the
+reduction of the production pattern (`upwind_vflux_ppm4gpu`): each level $k$
+consumes a mass flux $w_k$, searches *up or down* along $K$ (sign of $w_k$)
+for the departure cell $jks$ whose cumulative mass absorbs it, and counts the
+crossed cells into `cfl` (the vertical Courant number, signed). The flux then
+accumulates over the $js$ swept cells, where $js$ is itself data
+(`FLOOR(|cfl|)`). Schematic: fractional flux, ε-clamp and level bounds are omitted.
+
+```python
+# example X4
+def departure_cell(phi, cellmass, w):
+    cfl, iflx = np.zeros_like(w), np.zeros_like(w)
+    for k in range(1, phi.size):
+        step = 1 if w[k] > 0 else -1
+        mass, jks = w[k], (k if step > 0 else k - 1)
+        while abs(mass) >= cellmass[jks] and 0 <= jks + step < phi.size:  # blockers 1, 3
+            mass -= step * cellmass[jks]
+            jks += step
+            cfl[k] += step
+        for n in range(int(abs(cfl[k]))):  # blocker 4: trip count is data
+            j = k + n if step > 0 else k - 1 - n  # blocker 2: runtime offset
+            iflx[k] += step * phi[j] * cellmass[j]
+    return iflx, cfl
+```
+
+Four distinct features, none of which a scan can hold:
+
+1. **`DO WHILE` with a data-dependent trip count.** A scan is exactly one pass
+   over K with a carry — no `while`, no early exit.
+2. **`jks` is a dynamic vertical index.** `p_cellmass_now(jc, jks, jb)`
+   gathers along K at a *runtime* offset. GT4Py offsets are compile-time
+   constants (`Koff[-1]`); there is no `Koff[js]`. This is the hard one.
+3. **The direction flips on the sign of `w`.** `jks + 1` in one branch,
+   `jks - 1` in the other. `scan_operator` fixes `forward=` at definition time,
+   so one scan cannot be both.
+4. **Variable-length accumulation.** The integer flux sums over the $js$
+   swept cells, where $js$ is itself data.
+
+The CPU twin `upwind_vflux_ppm` is worse still: it is vectorized over `jc`
+with index lists (`i_indlist`), an outer `DO WHILE` over list passes bounded by
+`nlist_max`, a per-level `MAXVAL` over columns steering `CYCLE`, and the
+integer flux is a scatter-add through the lists (data-dependent worklist,
+compaction, indirect writes).
+
+References: `upwind_vflux_ppm4gpu` (`:1434-1726`; declarations `:1276-1278`)
+[icon/1], `upwind_vflux_ppm` (`:726-1040`) [icon/2], both in
+`mo_advection_vflux.f90`.
+
 ## References {#references}
 
 Each label links to the cited line at a pinned commit. New icon4py labels
@@ -924,3 +976,5 @@ and cite one exemplar per family — the sweep found 161 true scans among 389
 [pace/shield/11]: https://github.com/NOAA-GFDL/pySHiELD/blob/dc85a881d7f72ccfb71dd88c040ba304bb97207c/pyshield/stencils/pbl/satmedmfvdiff.py#L719
 [pace/shield/12]: https://github.com/NOAA-GFDL/pySHiELD/blob/dc85a881d7f72ccfb71dd88c040ba304bb97207c/pyshield/stencils/gfdl_cld_microphysics/sedimentation.py#L290
 [pace/shield/13]: https://github.com/NOAA-GFDL/pySHiELD/blob/dc85a881d7f72ccfb71dd88c040ba304bb97207c/pyshield/stencils/pbl/tridiag.py#L6
+[icon/1]: https://gitlab.dkrz.de/icon/icon-model/-/blob/7de853356c97db40d9f57105c58e72c3bf822cb0/src/advection/mo_advection_vflux.f90#L1434
+[icon/2]: https://gitlab.dkrz.de/icon/icon-model/-/blob/7de853356c97db40d9f57105c58e72c3bf822cb0/src/advection/mo_advection_vflux.f90#L756
