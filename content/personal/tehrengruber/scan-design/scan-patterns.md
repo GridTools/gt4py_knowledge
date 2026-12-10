@@ -178,8 +178,9 @@ References (every true scan of this shape; pace families by one exemplar):
 
 - running integral $u_k = u_{k-1} + x_k$ [pmap/dycore/4],
   `_accumulate_from_top` [icon4py/common/2]; pace's hydrostatic/height prefix
-  sums [pace/fv3/4], including a 2D-carry variant that materializes only the
-  derived per-level product [pace/fv3/5];
+  sums [pace/fv3/4] (`precompute` runs two in one sweep: `pem` and the
+  condensate-free `peg`, both consumed per level), including a 2D-carry
+  variant that materializes only the derived per-level product [pace/fv3/5];
 - affine flux propagation $y_k = a_k \cdot y_{k-1} + b_k$: LW adding
   [pmap/radiation/1], flux down [pmap/radiation/5], no-scatter up
   [pmap/radiation/6], total albedo LW [pmap/radiation/7] / SW
@@ -233,18 +234,17 @@ the same latch, read inverted.
 
 ### A3 {#a3} Carry-only state (out ≠ carry)
 
-[A1](#a1) where part of the state is passed level to level but never emitted:
-the output consumed outside the scan is strictly less than the state inside.
-The carry-only slots seen in production are (i) whole-history accumulators no
-bounded window of outputs or inputs can reconstruct, (ii) derived values too
-expensive to recompute from the previous level's inputs, and (iii) transforms
-of the output that could only be reconstructed by inverting them.
+[A1](#a1) where part of the state is passed level to level but never
+returned: the scan needs more state than it outputs. The carry-only slots
+seen in production are either whole-history state — no bounded window of
+inputs or outputs determines them — or values derived from the previous
+level's inputs, carried so the next level need not recompute them.
 
 ```python
 # example A3
 def fall(q: Column, sink: Column, dt: float) -> Column:
     tend = np.empty_like(q)
-    qn_above = 0.0                  # carried, never emitted
+    qn_above = 0.0                  # carried, never returned
     for k in range(q.size):
         qn = (q[k] + sink[k] * qn_above) / (1.0 + sink[k])
         tend[k] = (qn - q[k]) / dt  # the wanted output
@@ -252,20 +252,20 @@ def fall(q: Column, sink: Column, dt: float) -> Column:
     return tend
 ```
 
-Today the slot must be returned and discarded by the wrapping field operator —
-13 of `_icon_graupel_scan`'s 28 slots never leave the scan.
+References, by that split:
 
-References: (i) the Thomas denominator `bet` in sim1_solver [pace/fv3/1], the
-damped-momentum prefix sums `dmdir`/`p_ref` of which only the column total is
-used [pace/fv3/9], the condensate-free pressure sum `peg` beside the emitted
-`pem` [pace/fv3/4], `dist_cldtop` and the level counter in
-`_icon_graupel_scan` [icon4py/microphysics/1]; (ii) the `exp()`-heavy
-fall-speed factors and saturation pressure of the level above in
-`_icon_graupel_scan` [icon4py/microphysics/1], the bulk Richardson number
-`rib`/`h_ag` behind the 2D boundary-layer height [pmap/dycore/8]; (iii)
-cloudsc's updated species masses `qin..qvn` behind the emitted tendencies
-[pmap/microphysics/1]. The borrow cascades of [A1](#a1) [pace/fv3/7] and every
-[A2](#a2) latch are carry-only state too.
+- **Whole-history state**: the Thomas denominator `bet` in sim1_solver
+  [pace/fv3/1];
+  `dist_cldtop` in `_icon_graupel_scan` [icon4py/microphysics/1]; cloudsc's
+  updated species masses `qin..qvn` behind the returned fluxes/tendencies
+  [pmap/microphysics/1]; the borrow cascades of [A1](#a1) [pace/fv3/7] and
+  every [A2](#a2) latch.
+- **Derived from the previous level's inputs, carried to avoid
+  recomputation**: the `exp()`-heavy fall-speed factors, saturation pressure
+  and snow-interception parameters in `_icon_graupel_scan`
+  [icon4py/microphysics/1], which carries the `rho`/`t`/`q` input copies
+  *and* these factors on top; the bulk Richardson number `rib` and height
+  `h_ag` behind the 2D boundary-layer height [pmap/dycore/8].
 
 ## B. Column reductions (final value only)
 

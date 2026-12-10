@@ -177,3 +177,124 @@ disappear, independent of the catalog's patterns.
 | Handover field (`rp_top` emitted at every level, read at one)                    | a boundary branch cannot read inputs at an offset | the port of the stride-2 back-substitution [pmap/dycore/2]                                                          |
 | `broadcast(x2d, (IDim, JDim, KDim))` for every 2D argument                       | all scan arguments must carry K                   | the PMAP ports [pmap/dycore/10]                                                                                     |
 | Manual fusion into one mega-scan                                                 | no fusion guarantee across scans                  | [icon4py/muphys/1], cloudsc [pmap/microphysics/1]                                                                   |
+
+## Scratchpad 08.12.2026
+
+Decision: Remove the scan operator. Then this is the new pattern for now:
+
+```python
+def _scan_pass(state: tuple[float, gtx.int32], x: float, nlev: gtx.int32) -> tuple[float, gtx.int32]:
+    s, k = state
+    return 0.5 * s if k == nlev - 1 else s + x, k + 1
+
+scan(_scan_pass, forward=True, axis=(KDim, (0, nlev)), init=(0.0, 0))(field_a, field_b)
+```
+
+Later we could allow nesting the scan pass inside a field operator as it is
+regular python.
+
+---
+
+The reference example, `KView` in the carry:
+
+```python
+@scan_operator(init=(x[K(0):K(2)], y[K(0):K(2)]))
+def recurrence(state: tuple[KView[float, 2], KView[float, 2]], x: KView[float], y: KView[float]):
+    u, v = state
+    return x - 0.5 * u[-1] * v[-1], y + u[-2] * v[-1]
+```
+
+What a `KView` is, in embedded terms:
+
+```python
+class KView:
+    field: Field[K]
+    index: K
+
+    def __call__(distance: int):
+        return field[index + distance]
+```
+
+`KView[T, m]` desugared to a tuple, with `at`/`backfill` helpers (the
+`@my_scan` form does the backfill implicitly):
+
+```python
+def at(tup: tuple[float, ...], i: int):
+    return tup[-i]
+
+KView[float, 2] := tuple[float, 2]
+
+def backfill(tup: tuple[float, ...], new: float):
+    return tup[1:] + [new]
+
+@scan_operator
+def foo(carry: KView[float, 2]):
+    new_value = at(carry, -1)
+    return backfill(carry, new_value)
+
+@my_scan
+def foo(carry: KView[float, 2]):
+    new_value = carry[-1]
+    return new_value
+```
+
+Inputs as plain `Field`s, accessed with offsets:
+
+```python
+@scan_operator(init=(x[K(0):K(2)], y[K(0):K(2)]))
+def recurrence(state: tuple[KView[float, 2], KView[float, 1]], x: Field[K, float], y: Field[K, float]):
+    u, v = state
+    return x - 0.5 * u[-1] * v[-1], y(K+1) + u[-2] * v[-1]
+```
+
+Inputs as `KView`s too, the window filled at the call site:
+
+```python
+@scan_operator(init=(x[K(0):K(2)], y[K(0):K(2)]))
+def recurrence(state: tuple[KView[float, 2], KView[float, 1]], x: KView[float, 1], y: KView[float, 2]):
+    u, v = state
+    return x - 0.5 * u[-1] * v[-1], y[1] + u[-2] * v[-1]
+
+@field_operator
+def call_recurrence(...):
+    recurrence(fill(x, 0, 1), fill(y, 1, 2))
+
+def fill(f: Field, D, start, stop):
+    return tuple(f(D + i) for i in range(start, stop))
+```
+
+Carry and inputs together in one `NamedTuple` state:
+
+```python
+@scan_operator
+def recurrence(state: NamedTuple[u: KView[float, 2], v: KView[float, 1], x: KView[float, 1], y: KView[float, 2]], _x: float, _y: float):  # NamedTuple def is pseudocode
+    u, v, x, y = state
+    return backfill(x - 0.5 * u[-1] * v[-1], y[0] * y[1] + u[-2] * v[-1], _x, _y)
+
+@field_operator
+def call(...):
+    recurrence(init=(0, 0, x, (y, y+1)))(x(K+1), y(K+2))
+```
+
+Open questions:
+
+- Should the syntax be the same for accessing in the carry and input
+- Should we be able to index relative in both the carry and input
+
+```python
+# Stupid idea in progress, don't look at this
+@operator
+def rec(x: Callable[int: value], y: Callable[int, value]):
+
+    def u(i: int) -> value:
+        if i == 0:
+            return 0
+        return x(0) - 0.5 * u(-1) * v(-1)
+
+    def v(i: int) -> value:
+        if i == 0:
+            return -20
+        return y(1) * u(2) * v(-1)
+
+    return u, v  # ??
+```
