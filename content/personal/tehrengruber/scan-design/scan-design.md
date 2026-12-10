@@ -409,15 +409,6 @@ Classification:
 
 
 
-Each example below gives the numpy reference and a sketch in the decided form:
-the jax-style `scan(f, forward=, axis=, init=)(inputs)` whose pass always
-returns `(carry, out)` (see "Should we split out and carry?" and the 08.12
-decision in [[personal/tehrengruber/scan-design/scan-discussion|the
-discussion]]). Where the decided form has no feature for something yet (index
-access, lookahead, early exit, data-dependent ranges), the sketch spells out
-the workaround it falls back to. A3 additionally shows today's
-`scan_operator`, for the discarded-carry contrast.
-
 #### [[personal/tehrengruber/scan-design/scan-patterns#a1|A1.1]]
 
 ```python
@@ -430,13 +421,18 @@ def recurrence(x: Column, y: Column) -> tuple[Column, Column]:
         v[k] = y[k] + u[k - 2] * v[k - 1]
     return u, v
 
-# decided form (jax style): history and level index live in the carry, by hand
-def _recurrence(state, x, y):
-    u_km1, u_km2, v_km1, k = state
-    u, v = (x, y) if k < 2 else (x - 0.5 * u_km1 * v_km1, y + u_km2 * v_km1)
-    return (u, u_km1, v, k + 1), (u, v)
+@scan_operator(index_var="level", init=(0.0, 0.0))
+def recurrence(state: tuple[KView[float], KView[float]], level: K, x: KView[float], y: KView[float]):
+  u, v = state
+  if level < K(2):
+    return x, y
+  else:
+    return (x-0.5*u[-1]*v[-1], y + u[-2] * v[-1])
 
-_, (u, v) = scan(_recurrence, forward=True, axis=(KDim, (0, nlev)), init=(0.0, 0.0, 0.0, 0))(x, y)
+@scan_operator(init=(x[K(0):K(2)], y[K(0):K(2)]))
+def recurrence(state: tuple[KView[float, 2], KView[float, 2]], x: KView[float], y: KView[float]):
+  u, v = state
+  return (x-0.5*u[-1]*v[-1], y + u[-2] * v[-1])
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#a1|A1.2]]
@@ -447,13 +443,10 @@ p[-1/2] = 0.0
 for k in range(n):
     p[k + 1/2] = p[k - 1/2] + rho[k] * g * dz[k]
     
-# decided form (jax style); p lives on the interface grid (k + 1/2) — output
-# staggering is not part of the decided form
-def _hydrostatic(p_below, rho, dz):
-    p = p_below + rho * g * dz
-    return p, p
+@scan_operator(init=0.0)
+def example_a1_2(p: KView[float, 1], rho: KView[float], g: float, dz: KView[float]):
+	return p[-1] + rho[-1/2] * g * dz[-1/2]
 
-_, p = scan(_hydrostatic, forward=True, axis=(KDim, (0, nlev)), init=0.0)(rho, dz)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#a1|A1.3]]
@@ -467,15 +460,24 @@ def inclusive(w: Column, seed: float) -> Column:  # n inputs -> n + 1 outputs
         out[k] = out[k-1] + w[k-1]
     return out
     
-# decided form (jax style): the carry is the seed, out holds the n summed
-# levels; the extra first output level (the seed itself) must be written
-# outside the scan — the n inputs -> n + 1 outputs domain question is open
-def _inclusive(s, w):
-    s = s + w
-    return s, s
+@scan_operator(index_var="level", init=0.0)
+def inclusive(out: KView[float], level: K, seed: float, w: KView[float]):
+    if level==K(0):
+      return seed
+    else:
+      return out[-1] + w[-1]
+      
+inclusive(seed, w, range=extend(w.domain[K], 1))
 
-_, out_tail = scan(_inclusive, forward=True, axis=(KDim, (0, n)), init=seed)(w)
-# out = [seed, *out_tail]: writing the seed level is left to the caller
+@field_operator
+def inclusive(seed: float, w: Field)-> Field
+	@scan_operator(init=seed)
+	def inclusive_pass(out: KView[float], w: KView[float]):
+	    return out[-1] + w[-1]
+	return inclusive_pass(w, range=extend(w.domain[K], 1))
+      
+inclusive(seed, w)
+# 1 in KView[float, 1] describes number of previous levels that can be accessed (the first level gets init value)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#a1|A1.4]]
@@ -488,14 +490,24 @@ def neighbour_inputs(y: Column) -> Column:
         out[k] = 0.5 * out[k-1] + y[k + 1]
     return out
 
-# decided form (jax style): the lookahead becomes a pre-shifted input at the
-# call site (`pre-shift`), the boundary levels a counter branch
-def _neighbour(state, y_kp1, nlev):
-    out_km1, k = state
-    out = 0.0 if k == 0 or k == nlev - 1 else 0.5 * out_km1 + y_kp1
-    return (out, k + 1), out
-
-_, out = scan(_neighbour, forward=True, axis=(KDim, (0, nlev)), init=(0.0, 0))(y(K + 1), nlev)
+@field_operator
+def neighbour_inputs(...)
+	@scan_operator(index_var="level")
+	def scan(out: KView[float], level: K, x: KView[float], y: KView[float]):
+	    if level==K(0) or level==K(mesh.num_levels-1):
+	      return 0
+		else:
+		  return 0.5 * out[-1] + x[-1] - y[1]
+    
+    return scan(x, y, range=domain) # TODO: complete domain
+    
+@field_operator
+def neighbour_inputs(...)
+	@scan_operator(init=0.0, end=0.0)
+	def scan(out: KView[float], x: KView[float], y: KView[float]):
+		return 0.5 * out[-1] + x[-1] - y[1]
+    
+    return scan(x, y, range=domain) # TODO: complete domain
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#a2|A2]]
@@ -511,15 +523,20 @@ def activated(q: Column, mask: Mask) -> Column:
         out[k] = 0.5 * (out[k - 1] + q[k]) if active[k] else q[k]
     return out
 
-# decided form (jax style): the latch is a carry slot; out[-1] = 0 makes the
-# first level fall out of the body
-def _activated(state, q, mask):
-    active, out_km1 = state
-    active = active | mask
-    out = 0.5 * (out_km1 + q) if active else q
-    return (active, out), out
+@scan_operator(index_var="level", init=(False, 0.0))
+def activated(state, level: K, q: KView[float], mask: KView[float]):
+	active, out = state
+	active |= mask[0]
+	if level == K(0):
+	    return active, 0.5 * q[0] if active else q[0]
+	else:
+		return active, 0.5 * (out[-1] + q[0]) if active else q[0]
 
-_, out = scan(_activated, forward=True, axis=(KDim, (0, nlev)), init=(False, 0.0))(q, mask)
+@scan_operator(init=(mask[0], where(mask[0], 0.5 * q[0] , q[0])))
+def activated(state, q: KView[float], mask: KView[float]):
+	active, out = state
+	active |= mask[0]
+	return active, 0.5 * (out[-1] + q[0]) if active else q[0]
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#a3|A3]]
@@ -561,14 +578,8 @@ _, tend = scan(_fall, forward=True, axis=(KDim, (0, nlev)), init=0.0)(q, sink, d
 # example B1
 def column_sum(x: Column) -> np.float64:
     return np.sum(x)  # K removed: one value per column
-
-gtx.sum(x, axis=K)  # decision: take the jax reduce
-
-# or as a jax-style scan: no per-level output, the final carry is the value
-def _sum(s, x):
-    return s + x, None
-
-total, _ = scan(_sum, forward=True, axis=(KDim, (0, nlev)), init=0.0)(x)
+    
+gtx.sum(x, axis=K)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#b2|B2]]
@@ -583,17 +594,18 @@ def argmin_gather(x: Column, z: Column, q: Column) -> Column:
     # the index as a region bound, the gathered value as a per-level threshold
     return np.where(np.arange(x.size) < k_best, np.minimum(q, z[k_best]), q)
     
-# decided form (jax style): the fold is a scan with no per-level output; the
-# level index is a carried counter
-def _argmin(state, x):
-    best, k_best, k = state
-    best, k_best = (x, k) if x < best else (best, k_best)
-    return (best, k_best, k + 1), None
-
+@scan_operator(fold=True, index_var="level", init=(x[0], K(0)))
+def argmin_gather_selection(state, level: K, x: KView[float], y: KView[float]):
+	best, k_best = state
+	if x[0] < best:
+		return x[0], level
+	else:
+		return best, k_best
+			
 @field_operator
-def argmin_gather(x: Field, z: Field, q: Field) -> Field:
-    (best, k_best, _), _ = scan(_argmin, forward=True, axis=(KDim, (0, nlev)), init=(np.inf, 0, 0))(x)
-    return concat_where(x.domain[K] < k_best, minimum(q, z[k_best]), q)
+def argmin_gather(x: Field, y: Field) -> float, Field:
+	best, k_best = argmin_gather_selection(x, y)
+	return concat_where(x.domain[K] < k_best, minimum(q, z[k_best]), q)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#b3|B3]]
@@ -606,14 +618,11 @@ def first_hit(h: Column, p: Mask, fill: float) -> np.float64:
             return np.float64(h[k])
     return np.float64(fill)
 
-# decided form (jax style): a latch instead of an exit — the decided form has
-# no early exit, the column is always traversed
-def _first_hit(state, h, p):
-    found, val = state
-    val = h if (p and not found) else val
-    return (found or p, val), None
-
-(_, val), _ = scan(_first_hit, forward=True, axis=(KDim, (0, nlev)), init=(False, fill))(h, p)
+@scan_operator(exit_condition=True, init=None)
+def scan(_: tuple[bool, float], h: KView[float], p: KView[float], fill: float):
+	if p[0]:
+		return True, h
+	return False, fill
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#b4|B4]]
@@ -626,13 +635,7 @@ def masked_sum(w: Column, depth: int) -> np.float64:  # depth: per-column, runti
         s = s + w[k]
     return s
 
-# decided form (jax style): the data-dependent trip count becomes a mask on a
-# carried counter; the column is always traversed
-def _masked_sum(state, w, depth):
-    s, k = state
-    return (s + (w if k < depth else 0.0), k + 1), None
-
-(s, _), _ = scan(_masked_sum, forward=True, axis=(KDim, (0, nlev)), init=(0.0, 0))(w, depth)
+gtx.sum(w[depth:])
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#c1|C1]]
@@ -649,21 +652,22 @@ def regions(x: Column) -> Column:  # n >= 5
     out[n - 1] = out[n - 2] + x[n - 1]  # last level: another body
     return out
 
-# decided form (jax style): regions as counter branches — every level
-# evaluates all of them (no guaranteed loop split in the decided form)
-def _regions(state, x, nz):
-    out_km1, k = state
-    if k < 2:
-        out = x
-    elif k == nz - 2:
-        out = out_km1 - x
-    elif k == nz - 1:
-        out = out_km1 + x
+@scan_operator(index_var="level", init=0.0)
+def regions(out: KView[float], level: K, x: KView[float], grid_info: GridInfo):
+    if level < K(2):
+        return x[0]
+    elif K(grid_info.nz - 2) <= level:
+        return out[-1] - x[0]
     else:
-        out = 0.5 * out_km1 + x
-    return (out, k + 1), out
-
-_, out = scan(_regions, forward=True, axis=(KDim, (0, nlev)), init=(0.0, 0))(x, nz)
+        return 0.5 * out[-1] + x[0]
+        
+@field_operator()
+def regions(...)
+	@scan_operator(init=x[K(0):K(2)])
+	def regions(out: KView[float], x: KView[float], grid_info: GridInfo):
+		return 0.5 * out[-1] + x[0]
+	out = regions(x, grid_info, range=x.domain[:-2])
+	out = concat_where(K < (grid_info.nz - 2), out, out[K-1] - x)
 ```
 #### [[personal/tehrengruber/scan-design/scan-patterns#c2|C2]]
 
@@ -676,12 +680,12 @@ def seeded(dz_rho_g: Column, p_surface: float) -> Column:
         out[k] = out[k - 1] * np.exp(dz_rho_g[k])
     return out
 
-# decided form (jax style): the data seed is the init, carry == out
-def _seeded(p, dz_rho_g):
-    p = p * exp(dz_rho_g)
-    return p, p
-
-_, out = scan(_seeded, forward=True, axis=(KDim, (0, nlev)), init=p_surface)(dz_rho_g)
+@field_operator
+def seeded(dz_rho_g: Field, p_surface: Field) -> Field:
+	@scan_operator(init=p_surface)
+	def seeded_pass(p: float, dz_rho_g: float) -> float:
+		return p * exp(dz_rho_g)
+    return seeded_pass(dz_rho_g)
 ```
 #### [[personal/tehrengruber/scan-design/scan-patterns#c3|C3]]
 
@@ -696,15 +700,25 @@ def start_at(x: Column, k_start: int, seed: float) -> Column:
         out[k] = 0.5 * out[k - 1] + x[k]
     return out
 
-# decided form (jax style): the data-dependent start becomes a branch on a
-# carried counter; the whole column is traversed (zeros before k_start), no
-# data-dependent range
-def _start_at(state, x, k_start, seed):
-    out_km1, k = state
-    out = seed if k == k_start else (0.5 * out_km1 + x if k > k_start else 0.0)
-    return (out, k + 1), out
+@scan_operator(index_var="level", init=0.0)
+def start_at(out: KView[float], k_start: K, level: K, x: KView[float], seed: float):
+    if level == k_start:
+        return seed
+    else:
+        return 0.5 * out[-1] + x[0]
 
-_, out = scan(_start_at, forward=True, axis=(KDim, (0, nlev)), init=(0.0, 0))(x, k_start, seed)
+# k_start is per-column data: the output domain itself is data-dependent
+start_at(k_start, x, seed, range=named_range(K, k_start, x.domain[K].stop))
+
+@field_operator
+def seeded(k_start, x, seed: Field) -> Field:
+	@scan_operator(init=seed)
+	def start_at(out: KView[float], x: KView[float]):
+		return 0.5 * out[-1] + x[0]
+	return start_at(x, range=named_range(K, k_start, x.domain[K].stop))
+
+# k_start is per-column data: the output domain itself is data-dependent
+seeded(k_start, x, seed)
 ```
 #### [[personal/tehrengruber/scan-design/scan-patterns#d1|D1]]
 
@@ -718,14 +732,25 @@ def windowed_scan(x: Column, m_max: int) -> Column:  # x carries m_max - 1 looka
         out[k] = 0.5 * out[k - 1] + np.sum(x[k : k + m_max])  # lookahead window
     return out
 
-# decided form (jax style): the lookahead window is precomputed per level at
-# the call site (compile-time unroll over m_max), the scan sees one input:
-# window[k] = sum(x[k : k + m_max])
-def _windowed(out_km1, window):
-    out = 0.5 * out_km1 + window
-    return out, out
+@scan_operator(index_var="level", init=0.0)
+def windowed_scan(out: KView[float], level: K, x: KView[float], m_max: int):
+    window = gtx.sum(x[0:m_max])  # lookahead window over the input
+    if level == K(0):
+        return window
+    else:
+        return 0.5 * out[-1] + window
 
-_, out = scan(_windowed, forward=True, axis=(KDim, (0, n)), init=0.0)(window)
+# x is defined on K(0, n + m_max - 1): the input carries the lookahead levels
+windowed_scan(x, m_max, range=named_range(K, 0, n))
+
+@scan_operator(init=gtx.sum(x[0:m_max]))
+def windowed_scan(out: KView[float], x: KView[float], m_max: int):
+    window = gtx.sum(x[0:m_max])  # lookahead window over the input
+    return 0.5 * out[-1] + window
+
+# x is defined on K(0, n + m_max - 1): the input carries the lookahead levels
+windowed_scan(x, m_max, range=named_range(K, 0, n))
+
 ```
 #### [[personal/tehrengruber/scan-design/scan-patterns#e1|E1]]
 
@@ -742,13 +767,18 @@ def per_component(a: ComponentField, b: ComponentField) -> ComponentField:
         out[:, k] = a[:, k] * out[:, k - 1] + b[:, k]  # one A1 per (column, component)
     return out
 
-# decided form (jax style): the dense dimension as a tuple pytree in carry and
-# inputs; the zero init makes the first level fall out of the body
-def _per_component(out_km1, a, b):
-    out = tuple(a_i * o + b_i for a_i, o, b_i in zip(a, out_km1, b))
-    return out, out
-
-_, out = scan(_per_component, forward=True, axis=(KDim, (0, nlev)), init=(0.0,) * N_COMPONENTS)(a, b)
+# the dense dimension as a tuple of fields, the body a tuple comprehension
+@scan_operator(index_var="level", init=(0.0,) * N_COMPONENTS)
+def per_component(out: tuple[KView[float], ...], level: K, a: tuple[KView[float], ...], b: tuple[KView[float], ...]):
+    if level == K(0):
+        return tuple(b_i[0] for b_i in b)
+    else:
+        return tuple(a_i[0] * o[-1] + b_i[0] for a_i, o, b_i in zip(a, out, b))
+        
+# the dense dimension as a tuple of fields, the body a tuple comprehension
+@scan_operator(init=tuple(b_i[K(0)] for b_i in b))
+def per_component(out: tuple[KView[float], ...], a: tuple[KView[float], ...], b: tuple[KView[float], ...]):
+	return tuple(a_i[0] * o[-1] + b_i[0] for a_i, o, b_i in zip(a, out, b))
 ```
 #### [[personal/tehrengruber/scan-design/scan-patterns#composition|composition.1]]
 
@@ -763,19 +793,24 @@ def forward_sweep(x: Column, y: Column, surface: float) -> Column:
     out[n - 1] = out[n - 2] + x[n - 1]  # C1 end-anchored row: no y[n] to read
     return out
 
-# decided form (jax style): first/last rows as counter branches, the lookahead
-# a pre-shifted input at the call site
-def _forward_sweep(state, x, y_kp1, surface, nz):
-    out_km1, k = state
-    if k == 0:
-        out = surface * x
-    elif k == nz - 1:
-        out = out_km1 + x  # no y[k+1] to read
+@scan_operator(index_var="level", init=0.0)
+def forward_sweep(out: KView[float], level: K, x: KView[float], y: KView[float], surface: float, grid_info: GridInfo):
+    if level == K(0):
+        return surface * x[0]
+    elif level == K(grid_info.nz - 1):
+        return out[-1] + x[0]  # no y[1] to read: the branch bounds the extent
     else:
-        out = 0.5 * out_km1 + x * y_kp1
-    return (out, k + 1), out
+        return 0.5 * out[-1] + x[0] * y[1]
 
-_, out = scan(_forward_sweep, forward=True, axis=(KDim, (0, nlev)), init=(0.0, 0))(x, y(K + 1), surface, nz)
+@scan_operator(init=surface * x[K(0)])
+def _forward_sweep(out: KView[float], x: KView[float], y: KView[float], surface: float):
+    return 0.5 * out[-1] + x[0] * y[1]
+
+@field_operator
+def forward_sweep(x: Field, y: Field, surface: Field) -> Field:
+    interior = _forward_sweep(x, y, surface, range=x.domain[K][:-1])
+    # the end anchor as a domain split: the last row reads the interior's final value
+    return concat_where(x.domain[K][:-1], interior, interior(Koff[-1]) + x)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#composition|composition.2]]
@@ -789,13 +824,16 @@ def back_substitution(e: Column, f: Column) -> Column:  # f: the forward sweep's
         out[k] = e[k] * out[k + 1] + f[k]
     return out
 
-# decided form (jax style): backward scan; out[-1] = f[-1] falls out of the
-# body with init 0 (e[-1] * 0 + f[-1])
-def _back_substitution(out_kp1, e, f):
-    out = e * out_kp1 + f
-    return out, out
+@scan_operator(index_var="level", forward=False, init=0.0)
+def back_substitution(out: KView[float], level: K, e: KView[float], f: KView[float], grid_info: GridInfo):
+    if level == K(grid_info.nz - 1):
+        return f[0]
+    else:
+        return e[0] * out[1] + f[0]
 
-_, out = scan(_back_substitution, forward=False, axis=(KDim, (0, nlev)), init=0.0)(e, f)
+@scan_operator(forward=False, init=f[K.slice(-1)])  # the last level, visited first
+def back_substitution(out: KView[float], e: KView[float], f: KView[float]):
+    return e[0] * out[1] + f[0]
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#composition|composition.3]]
@@ -819,14 +857,19 @@ def species(q: Column, rho: Column) -> Column:
         out[k] = out[k - 1] * np.sqrt(rho[k]) + q[k]  # shared work, recomputed per species
     return out
 
-# decided form (jax style): the zero init makes the first level fall out
-def _species(out_km1, q, rho):
-    out = out_km1 * sqrt(rho) + q
-    return out, out
+@scan_operator(index_var="level", init=0.0)
+def species(out: KView[float], level: K, q: KView[float], rho: KView[float]):
+    if level == K(0):
+        return q[0]
+    else:
+        return out[-1] * sqrt(rho[0]) + q[0]
+
+@scan_operator(init=q[K(0)])
+def species(out: KView[float], q: KView[float], rho: KView[float]):
+    return out[-1] * sqrt(rho[0]) + q[0]
 
 # written per species; fusing the calls (and the shared sqrt) is the toolchain's job
-_, a = scan(_species, forward=True, axis=(KDim, (0, nlev)), init=0.0)(q_a, rho)
-_, b = scan(_species, forward=True, axis=(KDim, (0, nlev)), init=0.0)(q_b, rho)
+a, b = species(q_a, rho), species(q_b, rho)
 ```
 
 ```python
@@ -851,22 +894,21 @@ def peak(a: Column, x: Column) -> tuple[Column, np.float64]:
         out[k] = a[k] * out[k - 1] + x[k]  # A1
     return out, np.float64(np.max(out))  # B1 over its per-level output
 
-# decided form (jax style), composed: A1 scan, then reduce over its output
-def _running(out_km1, a, x):
-    out = a * out_km1 + x
-    return out, out
+@scan_operator(index_var="level", init=0.0)
+def running(out: KView[float], level: K, a: KView[float], x: KView[float]):
+    if level == K(0):
+        return x[0]
+    else:
+        return a[0] * out[-1] + x[0]
 
-_, out = scan(_running, forward=True, axis=(KDim, (0, nlev)), init=0.0)(a, x)
-peak = gtx.max(out, axis=K)  # one pass if the toolchain fuses scan and reduction
+@scan_operator(init=x[K(0)])
+def running(out: KView[float], a: KView[float], x: KView[float]):
+    return a[0] * out[-1] + x[0]
 
-# or fused by hand: the accumulator is a second carry slot, never emitted —
-# the (carry, out) split expresses it directly
-def _peak(state, a, x):
-    out_km1, total = state
-    out = a * out_km1 + x
-    return (out, maximum(total, out)), out
-
-(_, peak), out = scan(_peak, forward=True, axis=(KDim, (0, nlev)), init=(0.0, -np.inf))(a, x)
+@field_operator
+def peak(a: Field, x: Field):
+    out = running(a, x)
+    return out, gtx.max(out, axis=K)  # one pass if the toolchain fuses scan and reduction
 ```
 
 ```python
@@ -893,12 +935,14 @@ def div_then_scan(flux: Stack, a: Column) -> Stack:
         out[:, k] = a[k] * out[:, k - 1] + g[:, k]  # A1 per column
     return out
 
-# decided form (jax style): _running as in composition.5
+@scan_operator(init=x[K(0)])  # running, as in composition.5
+def running(out: KView[float], a: KView[float], x: KView[float]):
+    return a[0] * out[-1] + x[0]
+
 @field_operator
 def div_then_scan(flux: Field, a: Field) -> Field:
     g = flux(Ioff[1]) - flux  # horizontal-offset producer
-    _, out = scan(_running, forward=True, axis=(KDim, (0, nlev)), init=0.0)(a, g)
-    return out  # fuses into the scan's k-loop: columns stay independent
+    return running(a, g)  # fuses into the scan's k-loop: columns stay independent
 ```
 
 ```python
@@ -965,11 +1009,9 @@ def box_flux(phi: Column, z: Column, v: Column, dt: float, m_max: int) -> Column
 
 ## Requirements
 
-Sketch vocabulary in the requirement sketches below: `KView[T]` scanned input,
+Sketch vocabulary as in the examples above: `KView[T]` scanned input,
 `KView[T, m]` carry with `m` readable previous levels, `K(n)` level literal,
-`range=` output domain. (The gallery above uses the decided jax-style
-`scan(f, forward=, axis=, init=)(inputs)` instead, whose pass returns
-`(carry, out)`.) Related: havogt's
+`range=` output domain. Related: havogt's
 [[personal/havogt/scan-redesign/scan-redesign|scan redesign]] (§3.1 K-local
 views, §3.3 boundaries, §4.6 `history=m`).
 
