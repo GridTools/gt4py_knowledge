@@ -55,7 +55,7 @@ Declared counts stay available as a constraint; see [[shared/connectivities-as-t
 `Local.sharers`, `LocalIndex(size=3)`), written when a declaration is
 created. It lets a declaration check its sharers on the spot, but makes a local
 dimension mutable state that a re-run notebook cell has to re-own, and puts data on
-a dimension that a synthesized stand-in (ADR 0030) cannot carry (ADR 0031).
+a dimension that a class synthesized from its definition (ADR 0030) cannot carry (ADR 0031).
 
 **Local axes declared on their own as non-LOCAL dimensions.** Rejected: they would
 become domain dimensions with a range in every program domain and lose the

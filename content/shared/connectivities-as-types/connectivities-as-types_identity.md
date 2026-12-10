@@ -14,24 +14,26 @@ status: final
 ## Rule 1 — two levels
 
 1. **Nothing is imported from a tag.** `DimensionDefinition(module, qualname, kind,
-   is_cartesian_axis, base)` is frozen, interned and pickled by value. Comparing a definition
+   is_cartesian_axis, base)` is a frozen dataclass, compared, hashed and pickled by value. Comparing a definition
    with a dimension class raises `TypeError`, since one side missed its conversion;
    hash-based lookups cannot be checked and are misses. `AxisLiteral` stores the definition.
    `DimensionDefinition.from_tag(tag, kind, is_cartesian_axis=...)` rebuilds one from text:
    the pretty printer prints short names plus a header with each dimension's tag, kind
    and axis flag, from which the parser rebuilds the definitions. The roundtrip backend, which
    runs on classes, declares each dimension in its generated source with
-   `common.synthesize_dimension(DimensionDefinition(...))`, a class equal to the original.
+   `common.synthesize_dimension(DimensionDefinition(...))`, which returns the original class.
    `Staggered[D]` tags use the small grammar `<owner tag>[<base tag>]`.
 
 ## Rules 3-6 — registry, fingerprints, mangling, staggering
 
-3. **No registry.** A `copyreg` reduction on both dimension metaclasses pickles every
-   dimension class, `Staggered[D]` included, as its `DimensionDefinition`; loading returns the
-   loaded class with that definition (a `sys.modules` lookup, no import), else
-   `synthesize_dimension(definition)`.
+3. **One class per definition, pickled as the definition.** A `copyreg` reduction on both
+   dimension metaclasses pickles every dimension class, `Staggered[D]` included, as its
+   `DimensionDefinition`; loading returns the class registered with that definition in the
+   loading process (no import), else `synthesize_dimension(definition)` makes and registers
+   one. The registry is a plain dict with no lock: a class is only added with
+   `dict.setdefault`, so threads racing for a definition get the same class.
 4. **Fingerprints are the `DimensionDefinition`.** A dimension is deconstructed as its definition
-   only, so a synthesized stand-in fingerprints like the class. The definition has the `kind`, which
+   only, so a synthesized class fingerprints like a declared one. The definition has the `kind`, which
    decides a field's layout order and the scan axis, and the axis level
    (`CartesianIndex` versus `Index`), on which index arithmetic depends —
    so a dimension redefined under the same name with another of either does *not* reuse
@@ -42,8 +44,9 @@ status: final
    its domain, codomain and local dimension, and its counts. Consequently the ADR 0023 build cache invalidates on module renames.
 5. **Codegen names need injective mangling.** `codegen_name(tag)` is a prefix
    escape — `_`→`_u`, `.`→`_d`, `:`→`_c`, `[`→`_l`, `]`→`_r` — used by gtfn, DaCe, the
-   roundtrip backend and the nanobind bindings. There is no inverse: DaCe gets the
-   provider keys of its connectivities passed in. The simpler
+   roundtrip backend and the nanobind bindings. `tag_from_codegen_name` inverts it; DaCe uses
+   the inverse to recover a dimension's tag from a map variable
+   (`get_dimension_tag_from_map_variable`). The simpler
    "escape `__`, then replace `.`" is **not** injective (`".."` and `"_"`
    collide); the prefix escape is tested exhaustively over its alphabet up
    to length 4.
