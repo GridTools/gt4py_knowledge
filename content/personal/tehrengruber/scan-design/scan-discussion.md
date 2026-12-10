@@ -301,22 +301,9 @@ def rec(x: Callable[int: value], y: Callable[int, value]):
 
 ## Open discussion points
 
-- **Should the pass always return the `(carry, out)` pair (pure jax style)?**
-  The decision under "Should we split out and carry?" in
-  [[personal/tehrengruber/scan-design/scan-design|scan design]] says take the
-  jax scan: the pass always returns `(carry, out)`, the call returns
-  `(final carry, stacked out)`. The gallery statistics push back on making the
-  pair the default: of the 21 scans/folds there, 17 carry nothing beyond their
-  output (the state is the previous output level(s), or the fold accumulator
-  that is itself the result); only 3 have genuine carry-only state (the A2
-  latch flag, A3's updated mass, B3's found-flag — the last an artifact of the
-  missing early exit), plus composition.5 when fused into one pass. Pure jax
-  style makes the common 17 write `return x, x` in the body and
-  `_, out = scan(...)` at every call to drop the carry return value.
-  Alternatives on the table: carry == out by default with the split as an
-  explicit opt-in (a keyword, since a bare tuple return must stay a
-  tuple-valued carry); the `project=` lambda (default identity, one keyword
-  for the splitting cases, but the output type leaves the body's return
-  annotation); the pair only at the call (`(final carry, stacked carry)`),
-  which however re-creates the discard-at-the-wrapper problem for A3; or keep
-  pure jax for mechanical 1:1 ports.
+- Should the pass always return the `(carry, out)` pair (pure jax style, the
+  current decision in
+  [[personal/tehrengruber/scan-design/scan-design|scan design]])? 17 of the 21
+  gallery scans have carry == out and only 3 (+1 fused) have carry-only state,
+  so the always-pair default makes the common case return and drop a carry
+  value at every scan.
