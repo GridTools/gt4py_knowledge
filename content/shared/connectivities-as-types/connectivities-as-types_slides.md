@@ -27,7 +27,7 @@ npx -y @marp-team/marp-cli@4 --no-stdin \
 
 One declaration for offset, local dimension and provider key
 
-ADR 0030 (dimensions) · ADR 0031 (connectivities; planned number)
+ADR 0030 (dimensions) · ADR 0031 (connectivities)
 
 > **Appendix** to [Connectivities as types](connectivities-as-types), summarising the note it is published alongside; where the two disagree the note is authoritative. Every slide links the section it compresses, and the deck adds no facts of its own. Rendering instructions are on the slide before this one.
 
@@ -67,7 +67,7 @@ Confirmed by execution: embedded and compiled key the *same* program on *differe
 
 ```python
 class V2E(NeighborConnectivity[V, E], max_neighbors=6, min_neighbors=5):
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 neighbor_sum(a(V2E), axis=V2E.Local)
 program(a, out=out, offset_provider={V2E: v2e_table})
@@ -85,8 +85,9 @@ The class *contains* its local dimension and *is* its own provider key. Nothing 
 
 - one class per `DimensionDefinition`, compared by identity: a re-run cell returns the class it redeclares
 - below the frontend a dimension is a **`DimensionDefinition` value**: nothing is imported from a tag
-- a dimension pickles as its definition, so notebook dimensions reach compile workers; `<locals>` dimensions are rejected, and a redefined connectivity is a *different* connectivity
-- the IR names a connectivity by its `offset_tag` = its local dimension's tag, so shifts, reductions and sparse arguments find one table under **one** string
+- a dimension pickles as its definition, so notebook dimensions reach compile workers; `<locals>` dimensions are rejected
+- a connectivity compares by its `ConnectivityRef`: re-run unchanged it is the same connectivity, with other dimensions or counts a different one
+- the IR names a connectivity by its `offset_tag` = the tag of its nested `Local` (a sharer: its own tag), so shifts, reductions and sparse arguments find one table under **one** string
 
 → [Identity](connectivities-as-types#identity-is-the-qualified-python-name)
 
@@ -113,11 +114,11 @@ Index                                     # the root; every annotation says this
 ├── AnyCartesianIndex                     # a cell class of a Cartesian axis
 │   ├── CartesianIndex                    # ← declared; what users subclass
 │   └── Staggered[D: CartesianIndex]      # derived
-├── LocalDimensionIndex                   # a neighbor index; not an axis
+├── LocalIndex                            # a neighbor index; not an axis
 └── (direct subclasses)                   # mesh locations V/E/C
 ```
 
-Below the root, so nothing widens and `LocalDimensionIndex` does not move.
+Below the root, so nothing widens and `LocalIndex` does not move.
 
 → [Cartesian axis dimensions](connectivities-as-types#cartesian-axis-dimensions)
 
@@ -152,7 +153,7 @@ In *n* dimensions the grid is the product complex, so `Dims[...]` is one stagger
 
 ## What it deletes
 
-`FieldOffset` · bare-name provider keys · the `_Staggered` name prefix · `_CONST_DIM` as a magic name · `SparseTag` · `NamedIndex` · the dimension half of the mypy plugin · `DimensionKind.LOCAL` · the `V2EDim`-next-to-`V2E` convention
+`FieldOffset` · bare-name provider keys · the `_Staggered` name prefix · `_CONST_DIM` as a magic name · `SparseTag` · `NamedIndex` · the dimension half of the mypy plugin · the `V2EDim`-next-to-`V2E` convention
 
 Of ten cross-object identity constraints: **six dissolve**, three collapse into one bind-time check, one remains.
 
@@ -166,11 +167,11 @@ Of ten cross-object identity constraints: **six dissolve**, three collapse into 
 | --- | --- |
 | #3091, #3087, #3088, #3092, #3097 | preparations (merged), `NamedRange` → `DimensionRange` → `IndexRange`, `NamedIndex` → `Index` |
 | A #2899 | dimensions as classes, `DimensionDefinition`, `Staggered[D]`, ADR 0030 |
-| B #2907 | `NeighborConnectivity`, `LocalDimensionIndex`, ADR 0031 (planned) |
-| C #2910 | class-keyed providers, `FieldOffset` removed, migration script |
-| D #2912 | `MultiDimensionIndex`, typed embedded positions |
+| B #2907 | `NeighborConnectivity`, `ConnectivityRef`, `LocalIndex` (kind `LOCAL` stays), shared local dimensions, ADR 0031 |
+| C #2910 | providers keyed by declarations, checked at every entry point; `FieldOffset` removed; migration script |
+| D #2912 | `MultiIndex` (shape checked, not the owner), embedded positions keyed by `DimensionDefinition` |
 
-ICON4Py: the script rewrites 4 files and reports 46 provider keys to decide.
+ICON4Py: the script rewrites 10 files and reports 52 string provider keys to rekey.
 
 → [Implementation](connectivities-as-types#implementation)
 

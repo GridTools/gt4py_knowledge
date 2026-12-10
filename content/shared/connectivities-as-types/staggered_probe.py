@@ -7,7 +7,7 @@ subscriptions as `[type-var]`, "Type argument ... must be a subtype of
 CartesianIndex"), and nothing else. The `must be ACCEPTED` lines are the
 point of placing the two axis levels *below* `Index` rather than above
 it: a staggered dimension stays an `Index`, so no `type[Index]`
-annotation in the gt4py tree widens, and `LocalDimensionIndex` keeps its
+annotation in the gt4py tree widens, and `LocalIndex` keeps its
 position. P4 covers the fourth row of the note's table of checks that become
 static — index arithmetic restricted to an axis by a self-type on
 `DimensionMeta.__add__` — including the two definition-site suppressions that
@@ -15,7 +15,7 @@ restriction costs (see the comment on `DimensionMeta`).
 
 Only the *static* declarations are modelled. At runtime `Staggered` is a
 metaclass subscription building one interned class per base, and
-`LocalDimensionIndex` is a real subclass of `Index` so that eve's
+`LocalIndex` is a real subclass of `Index` so that eve's
 `type[...]` validation is unaffected — see the main note.
 
 Last run: mypy 2.4.0 and pyright 1.1.414 (2026-10-01). Both report exactly the
@@ -70,7 +70,7 @@ class Staggered[D: CartesianIndex](AnyCartesianIndex):
     base: ClassVar[type[CartesianIndex]]
 
 
-class LocalDimensionIndex(Index):
+class LocalIndex(Index):
     """A neighbor index. Not an axis, and unmoved relative to the root."""
 
     owner: ClassVar[type | None]
@@ -101,7 +101,7 @@ class E(Index): ...
 
 
 class V2E:
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 
 Khalf: TypeAlias = Staggered[K]  # a domain name for the partner is just an alias

@@ -40,8 +40,8 @@ status: final
    cached stages or artifacts. `Staggered[D]` goes
    through its base and inherits this; its base cannot be flipped in place, since
    the class is built from its base and its tag embeds the base tag. A connectivity
-   declaration is fingerprinted *additionally* by its domain, codomain, `Local` and
-   counts. Consequently the ADR 0023 build cache invalidates on module renames.
+   declaration is fingerprinted by its `ConnectivityRef`: qualified name, the definitions of
+   its domain, codomain and local dimension, and its counts. Consequently the ADR 0023 build cache invalidates on module renames.
 5. **Codegen names need injective mangling.** `codegen_name(tag)` is a prefix
    escape — `_`→`_u`, `.`→`_d`, `:`→`_c`, `[`→`_l`, `]`→`_r` — used by gtfn, DaCe, the
    roundtrip backend and the nanobind bindings. `tag_from_codegen_name` inverts it; DaCe uses

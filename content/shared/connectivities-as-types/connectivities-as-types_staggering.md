@@ -245,8 +245,8 @@ Numbered as in the main note's *Open questions*.
    fingerprints a dimension by its `DimensionDefinition`, so an
    alignment would be one more field of the definition. Not in this stack.
 
-6. **`kind`'s remaining two jobs.** Once `LOCAL` leaves the enum, `kind` is a
-   layout sort key and a name for the scan axis. Layout is a property of the field,
+6. **`kind`'s other two jobs.** Besides marking a local dimension (`LOCAL` stays,
+   ADR 0031), `kind` is a layout sort key and a name for the scan axis. Layout is a property of the field,
    not of the dimension, and that coupling is why dimension *names* currently
    determine memory layout (F4); what `order_dimensions` actually wants is an
    *order* — innermost to outermost, `I, J, K` for a box, `(CellDim, KDim)` for

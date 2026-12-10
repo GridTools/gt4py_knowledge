@@ -31,12 +31,12 @@ from types import MappingProxyType, get_original_bases
 
 class Index(int): ...
 
-class LocalDimensionIndex(int): ...
+class LocalIndex(int): ...
 
-type MultiLevelDimensionIndex[D: Index, L: LocalDimensionIndex] = tuple[D, *tuple[L, ...], L]            #  (V(0), LocalV_E(2))
+type MultiLevelDimensionIndex[D: Index, L: LocalIndex] = tuple[D, *tuple[L, ...], L]                     #  (V(0), LocalV_E(2))
 
 
-class StaticMultiLevelMapping[D: Index, L: LocalDimensionIndex, V](
+class StaticMultiLevelMapping[D: Index, L: LocalIndex, V](
     Mapping[MultiLevelDimensionIndex[D, L], V]
 ):
     """Read-only mapping fixed at class-definition time; one instance per class.
@@ -93,11 +93,11 @@ class E(Index): ...
 
 
 class V_E2E(StaticMultiLevelMapping[V, "V_E2E.Local", E], data={(0, 0): 1, (0, 1): 2}):
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 
 class E_V2V(StaticMultiLevelMapping[E, "E_V2V.Local", V], data={(0, 0): 1, (0, 1): 2}):
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 
 
@@ -112,9 +112,9 @@ p1(Field[V, E_V2V.Local]())   # P1b, expected error: only the local dimension di
 
 # P2: generated Local (ClassVar on the base), as the proposal's default form
 class Base2:
-    Local: typing.ClassVar[type[LocalDimensionIndex]]
+    Local: typing.ClassVar[type[LocalIndex]]
     def __init_subclass__(cls, **kw: typing.Any) -> None:
-        cls.Local = type("Local", (LocalDimensionIndex,), {})
+        cls.Local = type("Local", (LocalIndex,), {})
 class G2E(Base2): ...
 def p2(a: Field[V, G2E.Local]) -> None: ...   # does mypy accept this annotation?
 
