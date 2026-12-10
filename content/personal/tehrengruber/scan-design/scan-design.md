@@ -396,6 +396,7 @@ Classification:
 | A1.3          | A1 staggered, integer indices | poor readability               | [`level counter`](#level-counter), [`pass-through carry`](#pass-through-carry), [`outside the DSL`](#outside-the-dsl)                                  |
 | A1.4          | A1 + neighbour inputs         | poor readability & performance | [`delay line`](#delay-line), [`pre-shift`](#pre-shift)                                                                                                 |
 | A2            | A2 latch                      | poor performance               | — (both branches evaluated at every level: no work skipping)                                                                                           |
+| A3            | A3 carry-only state           | poor readability & performance | [`discarded carry`](#discarded-carry) (the slot is emitted and materialized unless the backend elides it)                                              |
 | B1            | B1 reduction                  | poor readability & performance | [`last-level slice`](#last-level-slice)                                                                                                                |
 | B2            | B2 arg-reduction              | poor readability & performance | [`level counter`](#level-counter), [`pass-through carry`](#pass-through-carry), [`last-level slice`](#last-level-slice)                                |
 | B3            | B3 first hit                  | poor readability & performance | [`last-level slice`](#last-level-slice)                                                                                                                |
@@ -546,6 +547,32 @@ def activated(state, q: KView[float], mask: KView[float]):
 	active, out = state
 	active |= mask[0]
 	return active, 0.5 * (out[-1] + q[0]) if active else q[0]
+```
+
+#### [[personal/tehrengruber/scan-design/scan-patterns#a3|A3]]
+
+```python
+# example A3
+def fall(q: Column, sink: Column, dt: float) -> Column:
+    tend = np.empty_like(q)
+    qn_above = 0.0                  # carried, never emitted
+    for k in range(q.size):
+        qn = (q[k] + sink[k] * qn_above) / (1.0 + sink[k])
+        tend[k] = (qn - q[k]) / dt  # the wanted output
+        qn_above = qn
+    return tend
+
+# today: the carry slot is a second output, discarded by the wrapper
+@scan_operator(init=(0.0, 0.0))
+def _fall(state: tuple[float, float], q: KView[float], sink: KView[float], dt: float):
+    _, qn_above = state
+    qn = (q[0] + sink[0] * qn_above) / (1.0 + sink[0])
+    return (qn - q[0]) / dt, qn
+
+@field_operator
+def fall(q: IKField, sink: IKField, dt: float) -> IKField:
+    tend, _ = _fall(q, sink, dt)  # discarded carry
+    return tend
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#b1|B1]]
@@ -807,7 +834,7 @@ def back_substitution(out: KView[float], level: K, e: KView[float], f: KView[flo
     else:
         return e[0] * out[1] + f[0]
 
-@scan_operator(forward=False, init=f[K(-1)])  # the last level, visited first
+@scan_operator(forward=False, init=f[K.slice(-1)])  # the last level, visited first
 def back_substitution(out: KView[float], e: KView[float], f: KView[float]):
     return e[0] * out[1] + f[0]
 ```
@@ -1039,10 +1066,14 @@ views, §3.3 boundaries, §4.6 `history=m`).
 
 The exclusive init needs field slices at literal levels:
 
-- `x[K(0)]`, `f[K(-1)]`: one level, a K-less field (`IField`); a negative
-  literal counts from the end of the field's K domain.
-- `x[K(0):K(2)]`, `x[K(-2):]`: a field whose K domain has a *static* length
-  (2 here).
+- `x[K(0)]`, `f[K.slice(-1)]`: one level, a K-less field (`IField`). A `K(n)`
+  literal is an absolute coordinate in the field's K domain — K domains may
+  start below zero, so a negative literal is a legal coordinate, never
+  "from the end". Relative positions use `K.slice(...)`, resolved against the
+  field's K domain python-style: a negative offset counts from the end, so
+  `f[K.slice(-1)]` is the last level.
+- `x[K(0):K(2)]`, `x[K.slice(-2, None)]`: a field whose K domain has a
+  *static* length (2 here).
 
 The level count `m` of the carry is deduced in this order:
 
@@ -1053,8 +1084,10 @@ The level count `m` of the carry is deduced in this order:
    has no static length and is rejected unless the annotation gives `m`;
 3. if both are given they must agree, else a type error.
 
-Needs: F: `K(n)` literals and literal-bound slices in `__getitem__` of
-fields. T: a K domain of static length for literal slices (a size on the
+Needs: F: `K(n)` literals (a single K coordinate — one-level access
+`x[K(0)]`, dropping the K dimension), slices whose bounds are such literals
+(`x[K(0):K(2)]` — a multi-level window, keeping a K dimension of static
+length), and relative `K.slice(...)` forms, all in `__getitem__` of fields. T: a K domain of static length for literal slices (a size on the
 dimension, e.g. `Field[Dims[I, K[2]], T]`), so that `m` is a type-level value.
 D: the slice is a sub-domain of the input, no extent beyond it.
 
@@ -1064,12 +1097,14 @@ inclusive with `if level == K(0): return v`. Choosing one loses nothing; the
 choice decides where a first level that differs from the body is written: in
 the `init` (exclusive) or in a branch of the body (inclusive). Literature and
 sources: [[personal/tehrengruber/scan-design/scan-discussion|scan discussion]],
-TODO 1.
+30 Oct, TODO 1.
 
-Decision (25 Nov): both variants stay in the frontend for now. The carry
+**Decision (25 Nov):** both variants stay in the frontend for now. The carry
 annotation selects the variant (`KView` carry: exclusive; plain carry:
-inclusive, see "kview in the carry"). Reductions (`fold=True`, B1–B4) keep the
-inclusive reading in any case: nothing is written, the init is the identity.
+inclusive, see "kview in the carry"). Folds (`fold=True`, B1–B4) are always
+inclusive: only the final carry is returned, so the body must run on every level
+including the first. The init is the carry before level 0 (B2: `(inf, K(0))`),
+never an output level.
 
 #### What each variant needs
 
@@ -1078,7 +1113,7 @@ F = frontend syntax, T = type system, D = domain/extent analysis, L = lowering.
 | Variant   | Needs                                                                                                                                                                                                                                                       |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Inclusive | F: nothing (today's semantics). T: `init` has the carry type. L: nothing. A first level that differs from the body needs index access, see "Accessing index inside the operator".                                                                            |
-| Exclusive | F: field-valued `init`, K-literal slicing (`x[K(0)]`, `f[K(-1)]`, `x[K(0):K(2)]`), `m`-level init forms. T: `init` checked against the carry annotation, `m` levels of `T` per `KView[T, m]` slot (plain slots of a tuple carry keep the inclusive init, A2). D: the init occupies the first `m` levels of the range, the body runs on the rest; `range=`/`extend` when the output is longer than the inputs (A1.3). L: write the init levels, start the body at level `m`. |
+| Exclusive | F: field-valued `init`, K-literal slicing (`x[K(0)]`, `x[K(0):K(2)]`) with relative slicing (`f[K.slice(-1)]`), `m`-level init forms. T: `init` checked against the carry annotation, `m` levels of `T` per `KView[T, m]` slot (plain slots of a tuple carry keep the inclusive init, A2). D: the init occupies the first `m` levels of the range, the body runs on the rest; `range=`/`extend` when the output is longer than the inputs (A1.3). L: write the init levels, start the body at level `m`. |
 
 #### Example: tridiagonal forward sweep
 
@@ -1175,10 +1210,10 @@ For a `KView[float, m]` carry with `m > 1` or a tuple carry the implicit paramet
   - `m`-level and tuple inits cannot be named
   - an expression parser is needed if expressions are allowed
 
-#### Option 4: body decorator and a `scan` builtin (BC Option 1, second form):
+#### Option 4: body decorator and a `scan` builtin (the form used in Boundary conditions, Option 1):
 
 ```python
-@scalar_operator  # name open, see below
+@scan_pass  # name open, see below
 def _interior(out: KView[float], x: KView[float]) -> float:
     return 0.5 * out[-1] + x[0]
 
@@ -1217,7 +1252,7 @@ F = frontend syntax, T = type system, L = lowering.
 | 3 string               | F: string -> implicit keyword parameter; expression parser if expressions are allowed. T: type from the carry annotation, no static checking. L: nothing.                           |
 | 4 decorator + `scan`   | F: body decorator (name open); `scan` builtin taking the body, its inputs, `init`, `axis`, `forward`, `range`. T: builtin typed from the body's signature (inputs, carry). L: nothing. |
 
-Decision (25 Nov): Option 4, JAX-scan style. Open: the name of the body
+**Decision (25 Nov):** Option 4, JAX-scan style. Open: the name of the body
 decorator. Candidates:
 
 - `scalar_operator`: says what the body is, a per-level function on scalars
@@ -1227,10 +1262,13 @@ decorator. Candidates:
 - `scan_pass`, `scan_body`: say what the body is for; not reusable outside a
   scan.
 
-Recommendation: `scalar_operator`. For the builtin, one `scan` suffices: the
-inclusive or exclusive variant follows the carry annotation (`KView` carry:
-exclusive). Separate names `scan_exclusive`/`scan_inclusive` (as in Boundary
-Conditions, Option 1) only if the variant should be visible at the call.
+Recommendation: `scan_pass`, the name havogt's PR stack uses for the body
+(`scan(scan_pass, ...)(args)` in [gt4py#3065][gt4py/scan/1]; there the pass is a
+plain `@field_operator`, so only the name carries over). `scalar_operator` is
+the alternative. For the builtin, one `scan` suffices: the inclusive or
+exclusive variant follows the carry annotation (`KView` carry: exclusive).
+Separate names `scan_exclusive`/`scan_inclusive` (as in Boundary Conditions,
+Option 1) only if the variant should be visible at the call.
 
 ### Boundary conditions
 
@@ -1250,6 +1288,7 @@ def two_sided(x: Column, bottom: float, top: float) -> Column:
 @scan_pass
 def _interior(out: KView[float], x: KView[float]) -> float:
     return 0.5 * out[-1] + x[0]
+
 
 @field_operator
 def two_sided(x: IKField, bottom: float, top: float) -> IKField:
@@ -1300,7 +1339,7 @@ two_sided(x, bottom, top, grid_info)
   - needs a way to access the index inside the operator (see below)
 
 Note, from the frontend perspective: if we don't want the user to need to
-take care of keeping book of the iteration he is in, then the init value has
+keep track of the level they are on, then the init value has
 meaning when the scan is inclusive (meaning output of the scan pass is the
 output of the scan operator on the first level(s)).
 
@@ -1313,7 +1352,7 @@ F = frontend syntax, T = type system, D = domain/extent analysis, L = lowering.
 | 1 `init`         | The exclusive scan (F, T, D, L as in "Inclusive vs. exclusive") plus a runtime init (one of the four options above). D: `range=` for the body's sub-range. Two-sided: `concat_where` + `interior(Koff[-1])` outside (composition.1), or `end=` (A1.4).                                                                                                                      |
 | 2 `if`-condition | F: index access (one of the two options below); `if` on index conditions; `init` optional. T: index type `K`, end anchor. D: guard-refined extents (`out[-1]` under `level != K(0)`). L: the k-loop must be split into one branch-free loop per region of the index conditions (level 0, interior, last level), as GridTools intervals do; this must be guaranteed, not an optional optimization, else every interior level evaluates the boundary branches (A2 today). |
 
-Decision (25 Nov): Option 1 preferred.
+**Decision (25 Nov):** Option 1 preferred.
 
 ### Accessing index inside the operator
 
@@ -1411,7 +1450,7 @@ value, so both work for folds. The builtin is preferred because:
 - `index(K)` is also needed in field operators (`concat_where` regions,
   `K`-valued fields from `int32` as in C3), so one builtin covers all uses.
 
-Decision (25 Nov): Option 2, the `index` builtin. `fold` stays independent of
+**Decision (25 Nov):** Option 2, the `index` builtin. `fold` stays independent of
 the index access.
 
 ### Define scan output domain
@@ -1551,7 +1590,8 @@ Further cases: the muphys `_precip_and_t` carry, fluxes and fall speeds per
 species next to the outputs [icon4py/muphys/1]; B2–B4 folds, where the whole
 carry is non-output (`(best, k_best)`). The level counter is covered by the
 index builtin. See also the Fortran forms in
-[[personal/tehrengruber/scan-design/scan-discussion|scan discussion]], TODO 2.
+[[personal/tehrengruber/scan-design/scan-discussion|scan discussion]], 30 Oct,
+TODO 2.
 
 #### What each variant needs
 
@@ -1569,57 +1609,101 @@ B3) are independent of the history declaration and apply to plain carries too
 
 ### Should we split out and carry?
 
-Yes. Non-output state exists (the examples above) and must not be
-materialized as a 3D field (the `discarded carry` workaround). Three ways to
-say which slots are output:
-
-#### Option 1: By type (current draft)
-
-`KView[T, m]` slots are outputs, their history is the carry; plain-typed
-slots are carry only. A2: `state: tuple[KView[float], bool]`.
-
-- Advantages:
-  - no extra syntax, the annotation already distinguishes the two
-  - per slot the right init: exclusive for output slots, inclusive for carry
-    slots
-- Disadvantages:
-  - a slot that is written but never read back still needs a `KView`
-    annotation
-  - the output type of the scan is derived from the carry type, not visible
-    in the signature
-
-#### Option 2: JAX style, `(carry, out)` return
-
-The body returns `(carry, out)`: `out` is written, `carry` is passed on, as
-in `jax.lax.scan(f, init, xs) -> (carry, ys)`.
+#### Option 1: Today's tuple carry, every slot emitted
 
 ```python
-@scalar_operator
-def activated(active: bool, x: float, mask: bool) -> tuple[bool, float]:
-    active = active or mask
-    return active, (x if active else 0.0)
+@scan_operator(init=(0.0, 0.0))
+def _fall(state: tuple[float, float], q: float, sink: float, dt: float) -> tuple[float, float]:
+    _, qn_above = state
+    qn = (q + sink * qn_above) / (1.0 + sink)
+    return (qn - q) / dt, qn
+
+tend, _ = _fall(q, sink, dt)  # the wrapper discards the carry-only slot
 ```
-
-- Advantages:
-  - output and carry are explicit in the signature; the return type is the
-    output type
-  - identical to `jax.lax.scan`, the compatibility target
-- Disadvantages:
-  - an output that is read back (every A1 recurrence) is returned twice, or
-    the carry holds a `KView` of it again: two mechanisms for one thing
-  - the init has two parts, the carry seed and the written levels
-
-#### Option 3: Today's tuple carry, every slot emitted
 
 - Advantages:
   - nothing new
 - Disadvantages:
   - non-output slots are materialized or sliced away (`discarded carry`,
-    `pass-through carry`, `last-level slice`)
+    `pass-through carry`, `last-level slice`); the discard is wrapper
+    boilerplate (`_icon_graupel_scan` unpacks a 28-tuple to keep 11)
+  - "not materialized" can only be inferred from the wrapper discarding
+    slots, which requires the scan and its consumer to be visible together
+    (within one field operator today)
 
-Recommendation: Option 1. It is Option 2 with the split written in the types
-instead of the return tuple, and keeps one mechanism for the output's own
-history.
+#### Option 2: By type (current draft)
+
+`KView[T, m]` slots are outputs, and their last `m` levels are the carry;
+plain slots are carry-only. A2: `state: tuple[KView[float], bool]`.
+
+- Advantages:
+  - no extra syntax: the annotation already separates the two
+  - each slot gets the right init: exclusive for output slots, inclusive for
+    carry-only slots
+- Disadvantages:
+  - an output slot that is never read back still needs a `KView`
+  - the output type is derived from the carry type, not visible in the
+    signature
+
+#### Option 3: JAX style, `(carry, out)` return
+
+Exactly `jax.lax.scan` (checked in the jax sources,
+`jax/_src/lax/control_flow/loops.py`): the pass is `f: (c, a) -> (c, b)` and
+*always* returns both — a plain tuple, no extra return data structure. The
+first element is the new carry, the second the per-level output; `b` may be
+any pytree, including the empty one (`None`) when nothing is emitted per
+level, and carry == out is `return c, c`. The call returns the pair
+`(final carry, stacked outputs)`, so the final carry comes back without the
+`last-level slice` workaround.
+
+```python
+@scan_operator(init=0.0)
+def fall(qn_above: float, q: float, sink: float, dt: float) -> tuple[float, float]:
+    qn = (q + sink * qn_above) / (1.0 + sink)
+    return qn, (qn - q) / dt  # (carry, out)
+
+qn_final, tend = fall(q, sink, dt)  # final carry, stacked per-level outputs
+```
+
+- Advantages:
+  - output and carry are explicit in the signature; the pair return type
+    names both
+  - identical to `jax.lax.scan`, the compatibility target, so ports are
+    mechanical
+  - the init is one part, the carry seed; the final carry is returned, which
+    covers the B reductions (`out = None`) without a separate mechanism
+- Disadvantages:
+  - an output that is read back (every A1 recurrence) is returned twice, or
+    the carry holds a `KView` of it again: two mechanisms for one thing
+  - every scan pays the pair syntax, including the common case carry == out
+    (today's bodies would all become `return x, x`)
+
+#### Option 4: `project=` — a lambda filters the carry
+
+The body keeps today's shape (one tuple, fully carried); a projection given on
+the decorator picks what leaves the scan, per level:
+
+```python
+@scan_operator(init=(0.0, 0.0), project=lambda tend, qn: tend)
+def fall(state: tuple[float, float], q: float, sink: float, dt: float) -> tuple[float, float]:
+    _, qn_above = state
+    qn = (q + sink * qn_above) / (1.0 + sink)
+    return (qn - q) / dt, qn
+
+tend = fall(q, sink, dt)  # only project(*carry) comes back
+```
+
+- Advantages:
+  - the common case is untouched: no `project` means identity, today's
+    semantics
+  - the discard moves from every call site into the one definition, and the
+    lambda's parameter names label the slots of an otherwise positional carry
+- Disadvantages:
+  - the projection must stay a pure slot selection for "non-output slots not
+    materialized" to be checkable (a general lambda smuggles in a
+    post-processing stage)
+  - the call result's type comes from the lambda, not from the body's return
+    annotation
 
 #### What each variant needs
 
@@ -1627,20 +1711,21 @@ F = frontend syntax, T = type system, L = lowering.
 
 | Option           | Needs                                                                                                                                                         |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 by type        | T: output type = the `KView` slots of the carry; per-slot init form. L: non-output slots kept in registers or k-caches, never materialized; output slots flushed. |
-| 2 `(carry, out)` | F: two-part return and two-part init. T: return type split into carry and output. L: as Option 1.                                                            |
-| 3 tuple carry    | nothing (today).                                                                                                                                              |
+| 1 tuple carry    | nothing (today).                                                                                                                                              |
+| 2 by type        | T: output type = the carry's `KView` slots; per-slot init form. L: carry-only slots stay in registers or k-caches, never materialized; output slots flushed.  |
+| 3 `(carry, out)` | F: pair return, a plain tuple. T: return type is the pair `(c, b)`; the call's type is `(c, stacked b)`. L: as Option 2.                                     |
+| 4 `project=`     | F: decorator keyword taking a slot-selection lambda. T: output type = the projected slots. L: as Option 2.                                                   |
 
+**Decision:** Let's take the jax scan. It is compatible and easy. Might add a little boilerplate (we should investigate this), but this could be solved when needed.
 
-[pmap/dycore/2]: https://github.com/PMAP-Project/PMAP/blob/3041d4686f463d877ba51009b4e449435c693683/src/pmap/helmholtz/preconditioner.py#L53
-[pmap/dycore/3]: https://github.com/PMAP-Project/PMAP/blob/3041d4686f463d877ba51009b4e449435c693683/src/pmap/helmholtz/preconditioner.py#L65
-[pmap/dycore/5]: https://github.com/PMAP-Project/PMAP/blob/3041d4686f463d877ba51009b4e449435c693683/src/pmap/operators/integral.py#L105
-[pmap/dycore/7]: https://github.com/PMAP-Project/PMAP/blob/3041d4686f463d877ba51009b4e449435c693683/src/pmap/operators/cloud_cover.py#L248
-[pmap/dycore/10]: https://github.com/PMAP-Project/PMAP/tree/fbdad0b0fa4cc9fccd1cc180ea2460e4935f7d63
-[pmap/microphysics/1]: https://github.com/PMAP-Project/PMAP/blob/3041d4686f463d877ba51009b4e449435c693683/src/pmap/physics/cloud_microphysics/cloudsc/cy49r1/_stencils/cloudsc_cy49r1.py#L380
+### Reductions
+
+Open questions:
+- Do we need to be able to specify the range in the dimension we reduce over? If so we need to decide on a syntax? Slicing like in numpy or passing a range argument?
+- Reducing over everything would need forward domain analysis. In a first step we can just use explicit ranges. Let's look at what patterns we actually have.
+
+**Decision:** We take the jax reduce. sum etc. we can decide based on the availability of generics. Reinvestigate neighbor sum, it should have the same syntax.
+
 [icon4py/muphys/1]: https://github.com/C2SM/icon4py/blob/515763c3e42776c35a7751ce7173c412392dbec4/model/atmosphere/subgrid_scale_physics/muphys/src/icon4py/model/atmosphere/subgrid_scale_physics/muphys/implementations/graupel.py#L175
-[icon4py/muphys/3]: https://github.com/C2SM/icon4py/blob/515763c3e42776c35a7751ce7173c412392dbec4/model/atmosphere/subgrid_scale_physics/muphys/src/icon4py/model/atmosphere/subgrid_scale_physics/muphys/implementations/graupel.py#L79
-[icon4py/muphys/4]: https://github.com/C2SM/icon4py/blob/515763c3e42776c35a7751ce7173c412392dbec4/model/atmosphere/subgrid_scale_physics/muphys/src/icon4py/model/atmosphere/subgrid_scale_physics/muphys/implementations/graupel.py#L511
-[icon4py/muphys/5]: https://github.com/C2SM/icon4py/blob/515763c3e42776c35a7751ce7173c412392dbec4/model/atmosphere/subgrid_scale_physics/muphys/src/icon4py/model/atmosphere/subgrid_scale_physics/muphys/implementations/graupel.py#L488
-[icon4py/dycore/1]: https://github.com/GridTools/gt4py/blob/f3b3ab28ecfc4de6ef914d6e7bed17a5447fd43f/tests/next_tests/integration_tests/multi_feature_tests/ffront_tests/test_icon_like_scan.py#L43
-[icon4py/diagnostics/1]: https://github.com/C2SM/icon4py/blob/515763c3e42776c35a7751ce7173c412392dbec4/model/common/src/icon4py/model/common/diagnostic_calculations/stencils/diagnose_pressure.py#L15
+[icon4py/muphys/2]: https://github.com/C2SM/icon4py/blob/515763c3e42776c35a7751ce7173c412392dbec4/model/atmosphere/subgrid_scale_physics/muphys/src/icon4py/model/atmosphere/subgrid_scale_physics/muphys/implementations/graupel.py#L64
+[gt4py/scan/1]: https://github.com/GridTools/gt4py/pull/3065

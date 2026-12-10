@@ -83,7 +83,7 @@ new on at least one of them.
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Carry width        | 0 (none) · 1 scalar · small tuple (2–5) · 21–28 components (muphys, cloudsc)                                                                                                          |
 | Carry content      | accumulator · previous *output* (order 1) · previous *outputs* (order $m$) · previous/next *input* (delay line, lookahead) · boolean flag · level counter · level index · ring buffer |
-| Output consumption | per level (3D) · final value only (column-constant) · both                                                                                                                            |
+| Output consumption | per level (3D) · final value only (column-constant) · both · none (carry-only slot)                                                                                                   |
 | Body uniformity    | uniform · start-anchored region(s) · end-anchored region(s) · data-dependent anchor · per-band (interval dispatch)                                                                    |
 | Neighbour access   | current level only · input at $k \pm 1$ · bounded window of $M$ levels                                                                                                               |
 | Trip count         | full K range · static sub-range · per-column data-dependent                                                                                                                           |
@@ -96,6 +96,7 @@ new on at least one of them.
 | --------- | -------------------------------------------------- | ---------------------- | --------- | --------------------------------------------- |
 | [A1](#a1) | Recurrence on own output (any body, width, order)  | shifted state tuple    | per level | solves, radiation fluxes, integrals, stride-2 |
 | [A2](#a2) | Monotone activation flag (work skipping)           | flag + state           | per level | muphys species, cloud searches                |
+| [A3](#a3) | Carry-only state (out ≠ carry)                     | slot returned + discarded | per level | solver denominators, carried fall-speed factors |
 | [B1](#b1) | Fixed-op column reduction                          | accumulator            | final     | column integrals, `cc_max`, `v_mat_prod`      |
 | [B2](#b2) | Arg-reduction + value at the found level           | value + index          | final     | `i_cloud_top`, PHYEX `ZTMIN`/`PZZ(ITPL)`      |
 | [B3](#b3) | First-hit / last-hit level search                  | flag + value           | final     | cloud base/top, PBL height, `tropopause`      |
@@ -178,8 +179,9 @@ References (every true scan of this shape; pace families by one exemplar):
 
 - running integral $u_k = u_{k-1} + x_k$ [pmap/dycore/4],
   `_accumulate_from_top` [icon4py/common/2]; pace's hydrostatic/height prefix
-  sums [pace/fv3/4], including a 2D-carry variant that materializes only the
-  derived per-level product [pace/fv3/5];
+  sums [pace/fv3/4] (`precompute` runs two in one sweep: `pem` and the
+  condensate-free `peg`, both consumed per level), including a 2D-carry
+  variant that materializes only the derived per-level product [pace/fv3/5];
 - affine flux propagation $y_k = a_k \cdot y_{k-1} + b_k$: LW adding
   [pmap/radiation/1], flux down [pmap/radiation/5], no-scatter up
   [pmap/radiation/6], total albedo LW [pmap/radiation/7] / SW
@@ -230,6 +232,41 @@ References: the per-species `activated` latch [icon4py/muphys/2]; pace's
 `stop_k` melt latch and ×4 `no_fall` latches [pace/shield/5]; the `flg` latch
 inside every pace level search, and the "not found yet" gate of [B3](#b3) —
 the same latch, read inverted.
+
+### A3 {#a3} Carry-only state (out ≠ carry)
+
+[A1](#a1) where part of the state is passed level to level but never
+returned: the scan needs more state than it outputs. The carry-only slots
+seen in production are either whole-history state — no bounded window of
+inputs or outputs determines them — or values derived from the previous
+level's inputs, carried so the next level need not recompute them.
+
+```python
+# example A3
+def fall(q: Column, sink: Column, dt: float) -> Column:
+    tend = np.empty_like(q)
+    qn_above = 0.0                  # carried, never returned
+    for k in range(q.size):
+        qn = (q[k] + sink[k] * qn_above) / (1.0 + sink[k])
+        tend[k] = (qn - q[k]) / dt  # the wanted output
+        qn_above = qn
+    return tend
+```
+
+References, by that split:
+
+- **Whole-history state**: the Thomas denominator `bet` in sim1_solver
+  [pace/fv3/1];
+  `dist_cldtop` in `_icon_graupel_scan` [icon4py/microphysics/1]; cloudsc's
+  updated species masses `qin..qvn` behind the returned fluxes/tendencies
+  [pmap/microphysics/1]; the borrow cascades of [A1](#a1) [pace/fv3/7] and
+  every [A2](#a2) latch.
+- **Derived from the previous level's inputs, carried to avoid
+  recomputation**: the `exp()`-heavy fall-speed factors, saturation pressure
+  and snow-interception parameters in `_icon_graupel_scan`
+  [icon4py/microphysics/1], which carries the `rho`/`t`/`q` input copies
+  *and* these factors on top; the bulk Richardson number `rib` and height
+  `h_ag` behind the 2D boundary-layer height [pmap/dycore/8].
 
 ## B. Column reductions (final value only)
 
