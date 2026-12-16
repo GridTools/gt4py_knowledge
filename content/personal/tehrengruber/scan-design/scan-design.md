@@ -1424,6 +1424,21 @@ value, so both work for folds. The builtin is preferred because:
 Decision (25 Nov): Option 2, the `index` builtin. `fold` stays independent of
 the index access.
 
+Open Questions:
+- What operations are allowed in the reduce?
+  Associativity: There might be an example in icon4py which needs a non associative one
+- What axis can we reduce over. Should the range be included in the builtin? Otherwise we need slicing?
+  Hannes: Let's discuss vertical & local first.
+  ~Proposal (Till): Design the gtir builtin with horizontal and vertical in mind~
+  Reducing over multiple dimensions requires associativity. It doesn't make sense to have order in multiple dimensions.
+- Proposal: Let's discuss vertical, horizontal, local, figure out frontend and gtir, set a boundary in the implementation on what we want first. Start discussion on vertical dim.
+  
+
+Thoughts:
+- For frontend and backend they might look different. On GTIR it might be useful
+  to be able to express how things are executed, e.g. a reduce with a map combined
+  reduce(op, axis)(field1, field2) <-> reduce(op, axis)(as_fieldop(make_tuple(field1, field2)))
+
 ### Define scan output domain
 
 `range=` at the call, else the full K range of the K-bearing inputs (never
