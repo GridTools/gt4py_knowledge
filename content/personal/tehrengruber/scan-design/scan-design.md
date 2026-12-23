@@ -23,6 +23,19 @@ status: draft
 > expressed in gt4py. Reference labels are those of the catalog's
 > [[personal/tehrengruber/scan-design/scan-patterns#references|references]].
 
+## Decisions
+
+| Topic | Decision |
+| --- | --- |
+| Call form | `scan(scan_pass, range=..., init=...)(inputs)`; the name of the pass's decorator is open |
+| Range | required, `(KDim, start, stop)` |
+| Inclusive vs. exclusive | both stay for now; how a scan selects its variant is open |
+| Boundary conditions | by the init, preferred |
+| Index access | the `index` builtin |
+| Carry and output | jax style `(carry, out)`, opt-in with `split_carry=True` |
+| Reductions | the jax `reduce`; `fold` stays |
+| `KView` inputs and carry, history depth | open |
+
 ## Representability with today's `scan_operator`
 
 Each catalog example, classified: can today's **`gt4py.next`**
@@ -34,14 +47,16 @@ Verdicts:
 | Verdict          | Meaning                                                                 |
 | ---------------- | ----------------------------------------------------------------------- |
 | ✓                | expressible cleanly                                                     |
-| ✓ (fold)         | clean only because the boundary row folds *algebraically* into the init |
+| ✓ (absorbed)     | clean only because the boundary row is absorbed *algebraically* by the init |
 | poor readability | expressible; the workarounds hurt readability only                      |
 | poor performance | expressible cleanly; the execution wastes work                          |
 | ✗                | not expressible                                                         |
+
 Opinions:
-not ok: We have to solve this, before writing code that way.
-temporarily: Doesn't need to be solved right away.
-ok: We can use the workaround for now and let users use it. 
+
+- not ok: We have to solve this, before writing code that way.
+- temporarily: Doesn't need to be solved right away.
+- ok: We can use the workaround for now and let users use it.
 
 Workaround / blocker labels (each is a row of the
 [[personal/tehrengruber/scan-design/scan-discussion#cross-cutting-workarounds|workarounds table]])
@@ -92,6 +107,7 @@ def delayed(x: Column) -> Column:
 ```
 
 Opinion: Ok for now.
+
 #### `pre-shift`
 
 external shift + clamp (materializes a shifted copy)
@@ -150,6 +166,7 @@ def from_level(x: Column, k_start: int) -> Column:
 ```
 
 Opinion: Syntax ok. Performance temporarily.
+
 #### `column length`
 
 runtime column length smuggled in (end anchor)
@@ -177,6 +194,7 @@ def last_row(x: Column) -> Column:
 ```
 
 Opinion: Syntax & performance ok.
+
 #### `seed input`
 
 field-valued init via a level counter + the seed as an extra input
@@ -206,6 +224,7 @@ def seeded(x: Column, seed: float) -> Column:
 ```
 
 Opinion: Syntax not ok, performance not ok (measurement would be useful)
+
 #### `broadcast`
 
 2D argument broadcast to 3D
@@ -232,6 +251,7 @@ def scaled_sum(x: Column, c: float) -> Column:  # c: column-constant
 ```
 
 Opinion: Syntax temporarily, performance unclear (needs measurement)
+
 #### `last-level slice`
 
 3D materialization + last-level slice outside the DSL (K removal)
@@ -255,6 +275,7 @@ def column_sum(x: Column) -> np.float64:
 Opinion: Syntax not ok, performance not ok.
 
 Note: This doesn't allow fusing beyond this pattern.
+
 #### `pass-through carry`
 
 pass-through carry slot (carry *is* the output)
@@ -279,6 +300,7 @@ def doubled_sum(x: Column) -> Column:
 
 Note: Performance-only workaround.
 Opinion: Syntax not ok.
+
 #### `discarded carry`
 
 a non-output carry slot, discarded in the wrapping field operator —
@@ -310,6 +332,7 @@ def latched(x: Column, mask: Mask) -> Column:
     return out
 ```
 Opinion: Syntax ok. Performance ok (as long as the discarded output is not materialized).
+
 #### `compile-time unroll`
 
 compile-time unrolling (window terms, table bins)
@@ -330,6 +353,7 @@ def lookup(r: float, b0: float, b1: float, t0: float, t1: float, t2: float) -> f
 ```
 
 Opinion: Syntax Temporarily. Performance ok.
+
 #### `manual fusion`
 
 performance only via manual fusion into one scan
@@ -354,6 +378,7 @@ def two_sums(x: Column, y: Column) -> tuple[Column, Column]:
     return a, b
 ```
 Opinion: Syntax ok. Performance ok.
+
 #### `outside the DSL`
 
 a step escapes the DSL entirely (plain numpy)
@@ -377,6 +402,7 @@ def normalized(x: Column) -> Column:
     return x / np.sum(x)
 ```
 Opinion: Temporarily (case dependent). Performance not ok.
+
 #### `no: data dimension`
 
 dense extra dimension — the scalar body only offers tuple unrolling, which explodes at $O(100)$
@@ -396,35 +422,55 @@ and its four blockers.
 
 Classification:
 
-| Ex            | Pattern                       | Verdict                        | Workarounds / blocker                                                                                                                                  |
-| ------------- | ----------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A1.1          | A1, order 2, coupled          | poor readability               | [`delay line`](#delay-line) ×2, [`level counter`](#level-counter)                                                                                      |
-| A1.2          | A1 staggered ($n \to n+1$)    | poor readability               | [`level counter`](#level-counter), [`pass-through carry`](#pass-through-carry), [`outside the DSL`](#outside-the-dsl)                                  |
-| A1.3          | A1 staggered, integer indices | poor readability               | [`level counter`](#level-counter), [`pass-through carry`](#pass-through-carry), [`outside the DSL`](#outside-the-dsl)                                  |
-| A1.4          | A1 + neighbour inputs         | poor readability & performance | [`delay line`](#delay-line), [`pre-shift`](#pre-shift)                                                                                                 |
-| A2            | A2 latch                      | poor performance               | — (both branches evaluated at every level: no work skipping)                                                                                           |
-| A3            | A3 carry-only state           | poor readability & performance | [`discarded carry`](#discarded-carry) (the slot is emitted and materialized unless the backend elides it)                                              |
-| B1            | B1 reduction                  | poor readability & performance | [`last-level slice`](#last-level-slice)                                                                                                                |
-| B2            | B2 arg-reduction              | poor readability & performance | [`level counter`](#level-counter), [`pass-through carry`](#pass-through-carry), [`last-level slice`](#last-level-slice)                                |
-| B3            | B3 first hit                  | poor readability & performance | [`last-level slice`](#last-level-slice)                                                                                                                |
-| B4            | B4 masked depth               | poor readability & performance | [`level counter`](#level-counter), [`last-level slice`](#last-level-slice)                                                                             |
-| C1            | C1 four regions               | poor readability               | [`level counter`](#level-counter), [`column length`](#column-length) (stride-2 back-substitution: + a handover field → poor readability & performance) |
-| C2            | C2 field seed                 | poor readability & performance | [`seed input`](#seed-input), [`broadcast`](#broadcast)                                                                                                 |
-| C3            | C3 data-dependent start       | poor readability & performance | [`level counter`](#level-counter), [`broadcast`](#broadcast)                                                                                           |
-| D1            | D1 window + state             | poor readability & performance | [`delay line`](#delay-line) ×M                                                                                                                          |
-| E1            | E1 dense data dim             | ✗                              | [`no: data dimension`](#no-data-dimension)                                                                                                             |
-| composition.1 | tridiagonal forward sweep     | poor readability & performance | [`seed input`](#seed-input), [`pre-shift`](#pre-shift), [`column length`](#column-length), [`level counter`](#level-counter)                           |
-| composition.2 | back substitution             | ✓ (fold)                       | —                                                                                                                                                      |
-| composition.3 | B1 → pointwise broadcast      | poor readability & performance | [`last-level slice`](#last-level-slice), [`outside the DSL`](#outside-the-dsl)                                                                         |
-| composition.4 | independent recurrences × N   | poor readability & performance | [`manual fusion`](#manual-fusion), [`discarded carry`](#discarded-carry) ×13 (unfused: shared work recomputed, one pass per scan)                      |
-| composition.5 | A1 → B1, one pass             | poor readability & performance | [`pass-through carry`](#pass-through-carry), [`last-level slice`](#last-level-slice), [`manual fusion`](#manual-fusion)                                |
-| composition.6 | horizontal producer → scan    | ✓                              | — (unfused: the intermediate materializes)                                                                                                             |
-| X1            | X1 melting double loop        | ✗                              | [`no: scatter`](#no-scatter)                                                                                                                           |
-| X2            | X2 `while` over table         | poor readability & performance | [`compile-time unroll`](#compile-time-unroll) (all bins evaluated) or [`outside the DSL`](#outside-the-dsl)                                            |
-| X3            | X3 bounded window             | poor readability & performance | [`compile-time unroll`](#compile-time-unroll) ×M (field op) or [`delay line`](#delay-line) ×M                                                           |
-| X4            | X4 departure-cell search      | ✗                              | [`no: dynamic index`](#no-dynamic-index)                                                                                                                |
+| Ex            | Pattern                       | Verdict today                     | Workarounds / blocker                                                                                                                                  | Proposed design | Relies on |
+| ------------- | ----------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --- | --- |
+| A1.1          | A1, order 2, coupled          | poor readability               | [`delay line`](#delay-line) ×2, [`level counter`](#level-counter)                                                                                      | ✓ | `KView[T, 2]` carry, two-level init at the call |
+| A1.2          | A1 staggered ($n \to n+1$)    | poor readability               | [`level counter`](#level-counter), [`pass-through carry`](#pass-through-carry), [`outside the DSL`](#outside-the-dsl)                                  | ✓ in the frontend | `KView` carry, half offsets on inputs (lowering blocked on staggering) |
+| A1.3          | A1 staggered, integer indices | poor readability               | [`level counter`](#level-counter), [`pass-through carry`](#pass-through-carry), [`outside the DSL`](#outside-the-dsl)                                  | ✓ | `KView` carry and input, runtime init, range beyond the inputs |
+| A1.4          | A1 + neighbour inputs         | poor readability & performance | [`delay line`](#delay-line), [`pre-shift`](#pre-shift)                                                                                                 | ✓ | `KView` carry and inputs (lookahead), `end=` or `index` |
+| A2            | A2 latch                      | poor performance               | — (both branches evaluated at every level: no work skipping)                                                                                           | poor performance, unchanged | `split_carry` for the latch; no work skipping |
+| A3            | A3 carry-only state           | poor readability & performance | [`discarded carry`](#discarded-carry) (the slot is emitted and materialized unless the backend elides it)                                              | ✓ | `split_carry` |
+| B1            | B1 reduction                  | poor readability & performance | [`last-level slice`](#last-level-slice)                                                                                                                | ✓ | `gtx.sum` / `reduce` |
+| B2            | B2 arg-reduction              | poor readability & performance | [`level counter`](#level-counter), [`pass-through carry`](#pass-through-carry), [`last-level slice`](#last-level-slice)                                | ✓ for the reduction | `reduce` over `(x, index(KDim))`; the gather `z[k_best]` is not covered (X4) |
+| B3            | B3 first hit                  | poor readability & performance | [`last-level slice`](#last-level-slice)                                                                                                                | ✓ | `fold` with `exit_condition`, or `reduce` without early exit |
+| B4            | B4 masked depth               | poor readability & performance | [`level counter`](#level-counter), [`last-level slice`](#last-level-slice)                                                                             | ✓ | `gtx.sum` with `index` |
+| C1            | C1 four regions               | poor readability               | [`level counter`](#level-counter), [`column length`](#column-length) (stride-2 back-substitution: + a handover field → poor readability & performance) | ✓ | `KView[T, 2]` carry, two-level init, range, `concat_where`; or `index` |
+| C2            | C2 field seed                 | poor readability & performance | [`seed input`](#seed-input), [`broadcast`](#broadcast)                                                                                                 | ✓ | runtime init at the call (no `KView`) |
+| C3            | C3 data-dependent start       | poor readability & performance | [`level counter`](#level-counter), [`broadcast`](#broadcast)                                                                                           | ✓ | `index`; or a per-column range bound, with a `KView` carry |
+| D1            | D1 window + state             | poor readability & performance | [`delay line`](#delay-line) ×M                                                                                                                          | ✓ if windows of runtime length are supported | `KView` carry, input window `x[0:m]`, range |
+| E1            | E1 dense data dim             | ✗                              | [`no: data dimension`](#no-data-dimension)                                                                                                             | ✗, unchanged | tuple of fields, still unrolled per component |
+| composition.1 | tridiagonal forward sweep     | poor readability & performance | [`seed input`](#seed-input), [`pre-shift`](#pre-shift), [`column length`](#column-length), [`level counter`](#level-counter)                           | ✓ | `KView` carry and input (lookahead), runtime init, range, `concat_where` |
+| composition.2 | back substitution             | ✓ (absorbed)                   | —                                                                                                                                                      | ✓ | `KView` carry, `forward=False`, init from the last level |
+| composition.3 | B1 → pointwise broadcast      | poor readability & performance | [`last-level slice`](#last-level-slice), [`outside the DSL`](#outside-the-dsl)                                                                         | ✓ | `gtx.sum` in a field operator |
+| composition.4 | independent recurrences × N   | poor readability & performance | [`manual fusion`](#manual-fusion), [`discarded carry`](#discarded-carry) ×13 (unfused: shared work recomputed, one pass per scan)                      | ✓ if the toolchain fuses | `KView` carry, init at the call |
+| composition.5 | A1 → B1, one pass             | poor readability & performance | [`pass-through carry`](#pass-through-carry), [`last-level slice`](#last-level-slice), [`manual fusion`](#manual-fusion)                                | ✓ if the toolchain fuses | `KView` carry, init at the call, `gtx.max` |
+| composition.6 | horizontal producer → scan    | ✓                              | — (unfused: the intermediate materializes)                                                                                                             | ✓ if the toolchain fuses | `KView` carry, init at the call |
+| X1            | X1 melting double loop        | ✗                              | [`no: scatter`](#no-scatter)                                                                                                                           | ✗, unchanged | no proposed form |
+| X2            | X2 `while` over table         | poor readability & performance | [`compile-time unroll`](#compile-time-unroll) (all bins evaluated) or [`outside the DSL`](#outside-the-dsl)                                            | unchanged | no proposed form |
+| X3            | X3 bounded window             | poor readability & performance | [`compile-time unroll`](#compile-time-unroll) ×M (field op) or [`delay line`](#delay-line) ×M                                                           | unchanged | no proposed form |
+| X4            | X4 departure-cell search      | ✗                              | [`no: dynamic index`](#no-dynamic-index)                                                                                                                | ✗, unchanged | no proposed form |
+
+Last two columns: the proposed design (next section). `KView` is proposed, not
+decided.
 
 
+## The patterns in the proposed design
+
+Each example gives the reference, then the gt4py forms: with the init, and
+with an if-condition on the index. A `scan(...)` call written outside a field
+operator is shorthand for the same call inside one.
+
+Notation, proposed and not decided (see "`KView` inputs" and "`KView` carry"):
+
+- `x: KView[float]`: an input read at other levels, `x[1]` the next and `x[-1]`
+  the previous one. An input annotated `float` is read at the current level
+  only.
+- `out: KView[float]`: the scan's own output so far, `out[-1]` the value
+  returned one level ago; `KView[float, m]` allows `out[-m]`.
+- `index(KDim)`: the current level; `K(n)`: level `n`, of type `K`. `KDim` is
+  the vertical dimension.
+
+`grid_info.nz`: the number of vertical levels.
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#a1|A1.1]]
 
@@ -438,32 +484,41 @@ def recurrence(x: Column, y: Column) -> tuple[Column, Column]:
         v[k] = y[k] + u[k - 2] * v[k - 1]
     return u, v
 
-@scan_operator(init=(0.0, 0.0))
-def recurrence(state: tuple[KView[float], KView[float]], x: KView[float], y: KView[float]):
-  level = index(K)
+# with the init
+@scan_pass
+def recurrence(state: tuple[KView[float, 2], KView[float, 2]], x: float, y: float):
+  u, v = state
+  return (x-0.5*u[-1]*v[-1], y + u[-2] * v[-1])
+
+scan(recurrence, init=(x[K(0):K(2)], y[K(0):K(2)]))(x, y)
+
+# with an if-condition on the index
+@scan_pass
+def recurrence(state: tuple[KView[float, 2], KView[float]], x: float, y: float):
+  level = index(KDim)
   u, v = state
   if level < K(2):
     return x, y
   else:
     return (x-0.5*u[-1]*v[-1], y + u[-2] * v[-1])
 
-@scan_operator(init=(x[K(0):K(2)], y[K(0):K(2)]))
-def recurrence(state: tuple[KView[float, 2], KView[float, 2]], x: KView[float], y: KView[float]):
-  u, v = state
-  return (x-0.5*u[-1]*v[-1], y + u[-2] * v[-1])
+scan(recurrence, init=((0.0, 0.0), 0.0))(x, y)  # init never read; two levels for u, one for v
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#a1|A1.2]]
 
 ```python
 # example A1.2 — pseudo-numpy: half indices mark the interface (staggered) grid
-p[-1/2] = 0.0
+p[-1/2] = p_surface
 for k in range(n):
     p[k + 1/2] = p[k - 1/2] + rho[k] * g * dz[k]
     
-@scan_operator(init=0.0)
+@scan_pass
 def example_a1_2(p: KView[float, 1], rho: KView[float], g: float, dz: KView[float]):
-	return p[-1] + rho[-1/2] * g * dz[-1/2]
+    return p[-1] + rho[-1/2] * g * dz[-1/2]
+
+# the 1 in KView[float, 1]: the number of previous levels that can be read (the first level gets the init)
+scan(example_a1_2, init=p_surface)(rho, g, dz)
 
 ```
 
@@ -477,27 +532,28 @@ def inclusive(w: Column, seed: float) -> Column:  # n inputs -> n + 1 outputs
     for k in range(1, w.size+1):
         out[k] = out[k-1] + w[k-1]
     return out
-    
-@scan_pass
-def inclusive(out: KView[float], seed: float, w: KView[float]):
-    level = index(K)
-    if level==K(0):
-      return seed
-    else:
-      return out[-1] + w[-1]
-      
-scan(inclusive, range=(K, w.domain[K].start, w.domain[K].stop + 1), init=0.0)(seed, w)
 
+# with the init
 @scan_pass
 def inclusive_pass(out: KView[float], w: KView[float]):
     return out[-1] + w[-1]
 
 @field_operator
-def inclusive(seed: float, w: Field) -> Field:
-    return scan(inclusive_pass, range=(K, w.domain[K].start, w.domain[K].stop + 1), init=seed)(w)
-      
+def inclusive(seed: float, w: IKField) -> IKField:
+    return scan(inclusive_pass, range=(KDim, w.domain[KDim].start, w.domain[KDim].stop + 1), init=seed)(w)
+
 inclusive(seed, w)
-# 1 in KView[float, 1] describes number of previous levels that can be accessed (the first level gets init value)
+
+# with an if-condition on the index
+@scan_pass
+def inclusive_pass(out: KView[float], seed: float, w: KView[float]):
+    level = index(KDim)
+    if level==K(0):
+      return seed
+    else:
+      return out[-1] + w[-1]
+
+scan(inclusive_pass, range=(KDim, w.domain[KDim].start, w.domain[KDim].stop + 1), init=0.0)(seed, w)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#a1|A1.4]]
@@ -505,32 +561,34 @@ inclusive(seed, w)
 ```python
 # example A1.4
 def neighbour_inputs(x: Column, y: Column) -> Column:
-    out = np.zeros_like(x)
-    for k in range(1, x.size - 1):  # the lookahead shrinks the output range by one level
+    out = np.zeros_like(x)  # boundary levels: group C
+    for k in range(1, x.size - 1):
         out[k] = 0.5 * out[k - 1] + x[k - 1] - y[k + 1]
     return out
 
+# with the init
+@scan_pass
+def _neighbour_inputs(out: KView[float], x: KView[float], y: KView[float]):
+    return 0.5 * out[-1] + x[-1] - y[1]
+
+@field_operator
+def neighbour_inputs(x: IKField, y: IKField) -> IKField:
+    k_range = (KDim, x.domain[KDim].start, x.domain[KDim].stop)
+    return scan(_neighbour_inputs, range=k_range, init=0.0, end=0.0)(x, y)  # first and last level from init and end
+
+# with an if-condition on the index
 @scan_pass
 def _neighbour_inputs(out: KView[float], x: KView[float], y: KView[float], grid_info: GridInfo):
-    level = index(K)
+    level = index(KDim)
     if level == K(0) or level == K(grid_info.nz - 1):
         return 0.0
     else:
         return 0.5 * out[-1] + x[-1] - y[1]
 
 @field_operator
-def neighbour_inputs(x: Field, y: Field, grid_info: GridInfo) -> Field:
-    k_range = (K, x.domain[K].start, x.domain[K].stop)
+def neighbour_inputs(x: IKField, y: IKField, grid_info: GridInfo) -> IKField:
+    k_range = (KDim, x.domain[KDim].start, x.domain[KDim].stop)
     return scan(_neighbour_inputs, range=k_range, init=0.0)(x, y, grid_info)  # init never read
-
-@scan_pass
-def _neighbour_inputs(out: KView[float], x: KView[float], y: KView[float]):
-    return 0.5 * out[-1] + x[-1] - y[1]
-
-@field_operator
-def neighbour_inputs(x: Field, y: Field) -> Field:
-    k_range = (K, x.domain[K].start, x.domain[K].stop)
-    return scan(_neighbour_inputs, range=k_range, init=0.0, end=0.0)(x, y)  # first and last level from init and end
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#a2|A2]]
@@ -546,21 +604,30 @@ def activated(q: Column, mask: Mask) -> Column:
         out[k] = 0.5 * (out[k - 1] + q[k]) if active[k] else q[k]
     return out
 
-@scan_operator(init=(False, 0.0))
-def activated(state, q: KView[float], mask: KView[float]):
-	level = index(K)
-	active, out = state
-	active |= mask[0]
-	if level == K(0):
-	    return active, 0.5 * q[0] if active else q[0]
-	else:
-		return active, 0.5 * (out[-1] + q[0]) if active else q[0]
+# with the init
+@scan_pass
+def activated(carry: tuple[bool, float], q: float, mask: bool):
+    active, out_km1 = carry
+    active = active | mask
+    out = 0.5 * (out_km1 + q) if active else q
+    return (active, out), out
 
-@scan_operator(init=(mask[0], where(mask[0], 0.5 * q[0] , q[0])))
-def activated(state, q: KView[float], mask: KView[float]):
-	active, out = state
-	active |= mask[0]
-	return active, 0.5 * (out[-1] + q[0]) if active else q[0]
+# no branch: the first level is 0.5 * (0.0 + q)
+_, out = scan(activated, init=(False, 0.0), split_carry=True)(q, mask)
+
+# with an if-condition on the index
+@scan_pass
+def activated(carry: tuple[bool, float], q: float, mask: bool):
+    level = index(KDim)
+    active, out_km1 = carry
+    active = active | mask
+    if level == K(0):
+        out = 0.5 * q if active else q
+    else:
+        out = 0.5 * (out_km1 + q) if active else q
+    return (active, out), out  # (carry, out): the latch is carried, never emitted
+
+_, out = scan(activated, init=(False, 0.0), split_carry=True)(q, mask)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#a3|A3]]
@@ -569,7 +636,7 @@ def activated(state, q: KView[float], mask: KView[float]):
 # example A3
 def fall(q: Column, sink: Column, dt: float) -> Column:
     tend = np.empty_like(q)
-    qn_above = 0.0                  # carried, never emitted
+    qn_above = 0.0                  # carried, never returned
     for k in range(q.size):
         qn = (q[k] + sink[k] * qn_above) / (1.0 + sink[k])
         tend[k] = (qn - q[k]) / dt  # the wanted output
@@ -589,11 +656,12 @@ def fall(q: IKField, sink: IKField, dt: float) -> IKField:
     return tend
 
 # decided form (jax style): qn is the carry, tend the out; nothing discarded
-def _fall(qn_above, q, sink, dt):
+@field_operator
+def _fall(qn_above: float, q: float, sink: float, dt: float) -> tuple[float, float]:
     qn = (q + sink * qn_above) / (1.0 + sink)
     return qn, (qn - q) / dt
 
-_, tend = scan(_fall, range=(KDim, 0, nlev), forward=True, init=0.0, split_carry=True)(q, sink, dt)
+_, tend = scan(_fall, range=(KDim, 0, grid_info.nz), forward=True, init=0.0, split_carry=True)(q, sink, dt)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#b1|B1]]
@@ -603,7 +671,7 @@ _, tend = scan(_fall, range=(KDim, 0, nlev), forward=True, init=0.0, split_carry
 def column_sum(x: Column) -> np.float64:
     return np.sum(x)  # K removed: one value per column
     
-gtx.sum(x, axis=K)
+gtx.sum(x, axis=KDim)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#b2|B2]]
@@ -622,9 +690,9 @@ def smaller(a: tuple[float, K], b: tuple[float, K]) -> tuple[float, K]:
     return a if a[0] <= b[0] else b  # on a tie the earlier level wins
 
 @field_operator
-def argmin_gather(x: Field, z: Field, q: Field) -> Field:
-    best, k_best = reduce(smaller, (x, index(K)), range=(K, x.domain[K].start, x.domain[K].stop))
-    return concat_where(x.domain[K] < k_best, minimum(q, z[k_best]), q)
+def argmin_gather(x: IKField, z: IKField, q: IKField) -> IKField:
+    best, k_best = reduce(smaller, (x, index(KDim)), range=(KDim, x.domain[KDim].start, x.domain[KDim].stop))
+    return where(index(KDim) < k_best, minimum(q, z[k_best]), q)  # k_best is per column: a mask, not a region
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#b3|B3]]
@@ -637,19 +705,22 @@ def first_hit(h: Column, p: Mask, fill: float) -> np.float64:
             return np.float64(h[k])
     return np.float64(fill)
 
-@scan_operator(exit_condition=True, init=None)
-def scan(_: tuple[bool, float], h: KView[float], p: KView[float], fill: float):
-	if p[0]:
-		return True, h
-	return False, fill
+@scan_pass
+def _first_hit(_: tuple[bool, float], h: float, p: bool, fill: float):
+    if p:
+        return True, h
+    return False, fill
 
-# as a reduction: no early exit, every level is visited
+# fold with early exit at the first True
+hit, value = scan(_first_hit, init=(False, fill), fold=True, exit_condition=True)(h, p, fill)
+
+# as a reduction: no early exit
 def first(a: tuple[bool, float], b: tuple[bool, float]) -> tuple[bool, float]:
     return a if a[0] else b
 
 @field_operator
-def first_hit(h: Field, p: Field, fill: float) -> Field:
-    hit, value = reduce(first, (p, h), range=(K, h.domain[K].start, h.domain[K].stop))
+def first_hit(h: IKField, p: IKBoolField, fill: float) -> IField:
+    hit, value = reduce(first, (p, h), range=(KDim, h.domain[KDim].start, h.domain[KDim].stop))
     return where(hit, value, fill)
 ```
 
@@ -663,7 +734,7 @@ def masked_sum(w: Column, depth: int) -> np.float64:  # depth: per-column, runti
         s = s + w[k]
     return s
 
-gtx.sum(w[depth:])
+gtx.sum(where(index(KDim) < depth, w, 0.0), axis=KDim)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#c1|C1]]
@@ -680,29 +751,34 @@ def regions(x: Column) -> Column:  # n >= 5
     out[n - 1] = out[n - 2] + x[n - 1]  # last level: another body
     return out
 
-@scan_operator(init=0.0)
-def regions(out: KView[float], x: KView[float], grid_info: GridInfo):
-    level = index(K)
-    if level < K(2):
-        return x[0]
-    elif level == K(grid_info.nz - 2):
-        return out[-1] - x[0]
-    elif level == K(grid_info.nz - 1):
-        return out[-1] + x[0]
-    else:
-        return 0.5 * out[-1] + x[0]
-        
+# with the init
 @scan_pass
-def _regions(out: KView[float, 2], x: KView[float]):
-    return 0.5 * out[-1] + x[0]
+def _regions(out: KView[float, 2], x: float):
+    return 0.5 * out[-1] + x
 
 @field_operator
-def regions(x: Field, grid_info: GridInfo) -> Field:
-    interior = scan(_regions, range=(K, x.domain[K].start, x.domain[K].stop - 2), init=x[K(0):K(2)])(x)
+def regions(x: IKField, grid_info: GridInfo) -> IKField:
+    interior = scan(_regions, range=(KDim, x.domain[KDim].start, x.domain[KDim].stop - 2), init=x[K(0):K(2)])(x)
     second_last = interior(Koff[-1]) - x  # read on the second to last level
     last = second_last(Koff[-1]) + x  # read on the last level
-    return concat_where(K < (grid_info.nz - 2), interior, concat_where(K < (grid_info.nz - 1), second_last, last))
+    return concat_where(KDim < grid_info.nz - 2, interior, concat_where(KDim < grid_info.nz - 1, second_last, last))
+
+# with an if-condition on the index
+@scan_pass
+def regions(out: KView[float], x: float, grid_info: GridInfo):
+    level = index(KDim)
+    if level < K(2):
+        return x
+    elif level == K(grid_info.nz - 2):
+        return out[-1] - x
+    elif level == K(grid_info.nz - 1):
+        return out[-1] + x
+    else:
+        return 0.5 * out[-1] + x
+
+scan(regions, init=0.0)(x, grid_info)
 ```
+
 #### [[personal/tehrengruber/scan-design/scan-patterns#c2|C2]]
 
 ```python
@@ -714,13 +790,15 @@ def seeded(dz_rho_g: Column, p_surface: float) -> Column:
         out[k] = out[k - 1] * np.exp(dz_rho_g[k])
     return out
 
+@field_operator  # plain scalars: a field operator (gt4py#3065)
+def seeded_pass(p: float, dz_rho_g: float) -> float:
+    return p * exp(dz_rho_g)
+
 @field_operator
-def seeded(dz_rho_g: Field, p_surface: Field) -> Field:
-	@scan_operator(init=p_surface)
-	def seeded_pass(p: float, dz_rho_g: float) -> float:
-		return p * exp(dz_rho_g)
-    return seeded_pass(dz_rho_g)
+def seeded(dz_rho_g: IKField, p_surface: IField) -> IKField:
+    return scan(seeded_pass, init=p_surface)(dz_rho_g)
 ```
+
 #### [[personal/tehrengruber/scan-design/scan-patterns#c3|C3]]
 
 ```python
@@ -734,30 +812,33 @@ def start_at(x: Column, k_start: int, seed: float) -> Column:
         out[k] = 0.5 * out[k - 1] + x[k]
     return out
 
+# with the init
 @scan_pass
-def start_at(out: KView[float], k_start: K, x: KView[float], seed: float):
-    level = index(K)
+def start_at(out: KView[float], x: float):
+    return 0.5 * out[-1] + x
+
+@field_operator
+def seeded(k_start, x, seed: IField) -> IKField:
+    return scan(start_at, range=(KDim, k_start, x.domain[KDim].stop), init=seed)(x)
+
+# k_start is per-column data: the output domain itself is data-dependent
+seeded(k_start, x, seed)
+
+# with an if-condition on the index
+@scan_pass
+def start_at(out: KView[float], k_start: K, x: float, seed: float):
+    level = index(KDim)
     if level < k_start:
         return 0.0
     elif level == k_start:
         return seed
     else:
-        return 0.5 * out[-1] + x[0]
+        return 0.5 * out[-1] + x
 
-# k_start is per-column data, so it is tested in the body: a range is the same for all columns
-scan(start_at, range=(K, x.domain[K].start, x.domain[K].stop), init=0.0)(k_start, x, seed)
-
-@scan_pass
-def start_at(out: KView[float], x: KView[float]):
-    return 0.5 * out[-1] + x[0]
-
-@field_operator
-def seeded(k_start, x, seed: Field) -> Field:
-    return scan(start_at, range=(K, k_start, x.domain[K].stop), init=seed)(x)
-
-# k_start is per-column data: the output domain itself is data-dependent
-seeded(k_start, x, seed)
+# k_start is per-column data: tested in the pass
+scan(start_at, range=(KDim, x.domain[KDim].start, x.domain[KDim].stop), init=0.0)(k_start, x, seed)
 ```
+
 #### [[personal/tehrengruber/scan-design/scan-patterns#d1|D1]]
 
 ```python
@@ -770,9 +851,19 @@ def windowed_scan(x: Column, m_max: int) -> Column:  # x carries m_max - 1 looka
         out[k] = 0.5 * out[k - 1] + np.sum(x[k : k + m_max])  # lookahead window
     return out
 
+# with the init
 @scan_pass
 def windowed_scan(out: KView[float], x: KView[float], m_max: int):
-    level = index(K)
+    window = gtx.sum(x[0:m_max])  # lookahead window over the input
+    return 0.5 * out[-1] + window
+
+# x is defined on K(0, n + m_max - 1): the input carries the lookahead levels
+scan(windowed_scan, range=(KDim, 0, n), init=gtx.sum(x, range=(KDim, 0, m_max)))(x, m_max)
+
+# with an if-condition on the index
+@scan_pass
+def windowed_scan(out: KView[float], x: KView[float], m_max: int):
+    level = index(KDim)
     window = gtx.sum(x[0:m_max])  # lookahead window over the input
     if level == K(0):
         return window
@@ -780,17 +871,9 @@ def windowed_scan(out: KView[float], x: KView[float], m_max: int):
         return 0.5 * out[-1] + window
 
 # x is defined on K(0, n + m_max - 1): the input carries the lookahead levels
-scan(windowed_scan, range=(K, 0, n), init=0.0)(x, m_max)
-
-@scan_pass
-def windowed_scan(out: KView[float], x: KView[float], m_max: int):
-    window = gtx.sum(x[0:m_max])  # lookahead window over the input
-    return 0.5 * out[-1] + window
-
-# x is defined on K(0, n + m_max - 1): the input carries the lookahead levels
-scan(windowed_scan, range=(K, 0, n), init=gtx.sum(x[0:m_max]))(x, m_max)
-
+scan(windowed_scan, range=(KDim, 0, n), init=0.0)(x, m_max)
 ```
+
 #### [[personal/tehrengruber/scan-design/scan-patterns#e1|E1]]
 
 ```python
@@ -806,20 +889,27 @@ def per_component(a: ComponentField, b: ComponentField) -> ComponentField:
         out[:, k] = a[:, k] * out[:, k - 1] + b[:, k]  # one A1 per (column, component)
     return out
 
-# the dense dimension as a tuple of fields, the body a tuple comprehension
-@scan_operator(init=(0.0,) * N_COMPONENTS)
+# with the init
+# the dense dimension as a tuple of fields, the pass a tuple comprehension
+@scan_pass
 def per_component(out: tuple[KView[float], ...], a: tuple[KView[float], ...], b: tuple[KView[float], ...]):
-    level = index(K)
+    return tuple(a_i[0] * o[-1] + b_i[0] for a_i, o, b_i in zip(a, out, b))
+
+scan(per_component, init=tuple(b_i[K(0)] for b_i in b))(a, b)
+
+# with an if-condition on the index
+# the dense dimension as a tuple of fields, the pass a tuple comprehension
+@scan_pass
+def per_component(out: tuple[KView[float], ...], a: tuple[KView[float], ...], b: tuple[KView[float], ...]):
+    level = index(KDim)
     if level == K(0):
         return tuple(b_i[0] for b_i in b)
     else:
         return tuple(a_i[0] * o[-1] + b_i[0] for a_i, o, b_i in zip(a, out, b))
-        
-# the dense dimension as a tuple of fields, the body a tuple comprehension
-@scan_operator(init=tuple(b_i[K(0)] for b_i in b))
-def per_component(out: tuple[KView[float], ...], a: tuple[KView[float], ...], b: tuple[KView[float], ...]):
-	return tuple(a_i[0] * o[-1] + b_i[0] for a_i, o, b_i in zip(a, out, b))
+
+scan(per_component, init=(0.0,) * N_COMPONENTS)(a, b)
 ```
+
 #### [[personal/tehrengruber/scan-design/scan-patterns#composition|composition.1]]
 
 ```python
@@ -833,26 +923,30 @@ def forward_sweep(x: Column, y: Column, surface: float) -> Column:
     out[n - 1] = out[n - 2] + x[n - 1]  # C1 end-anchored row: no y[n] to read
     return out
 
-@scan_operator(init=0.0)
-def forward_sweep(out: KView[float], x: KView[float], y: KView[float], surface: float, grid_info: GridInfo):
-    level = index(K)
-    if level == K(0):
-        return surface * x[0]
-    elif level == K(grid_info.nz - 1):
-        return out[-1] + x[0]  # no y[1] to read: the branch bounds the extent
-    else:
-        return 0.5 * out[-1] + x[0] * y[1]
-
+# with the init
 @scan_pass
-def _forward_sweep(out: KView[float], x: KView[float], y: KView[float], surface: float):
-    return 0.5 * out[-1] + x[0] * y[1]
+def _forward_sweep(out: KView[float], x: float, y: KView[float]):
+    return 0.5 * out[-1] + x * y[1]
 
 @field_operator
-def forward_sweep(x: Field, y: Field, surface: Field) -> Field:
-    k_range = (K, x.domain[K].start, x.domain[K].stop - 1)
-    interior = scan(_forward_sweep, range=k_range, init=surface * x[K(0)])(x, y, surface)
+def forward_sweep(x: IKField, y: IKField, surface: IField) -> IKField:
+    k_range = (KDim, x.domain[KDim].start, x.domain[KDim].stop - 1)
+    interior = scan(_forward_sweep, range=k_range, init=surface * x[K(0)])(x, y)
     # the end anchor as a domain split: the last row reads the interior's final value
-    return concat_where(x.domain[K][:-1], interior, interior(Koff[-1]) + x)
+    return concat_where(KDim < x.domain[KDim].stop - 1, interior, interior(Koff[-1]) + x)
+
+# with an if-condition on the index
+@scan_pass
+def forward_sweep(out: KView[float], x: float, y: KView[float], surface: float, grid_info: GridInfo):
+    level = index(KDim)
+    if level == K(0):
+        return surface * x
+    elif level == K(grid_info.nz - 1):
+        return out[-1] + x  # no y[1] to read: the branch bounds the extent
+    else:
+        return 0.5 * out[-1] + x * y[1]
+
+scan(forward_sweep, init=0.0)(x, y, surface, grid_info)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#composition|composition.2]]
@@ -866,17 +960,23 @@ def back_substitution(e: Column, f: Column) -> Column:  # f: the forward sweep's
         out[k] = e[k] * out[k + 1] + f[k]
     return out
 
-@scan_operator(forward=False, init=0.0)
-def back_substitution(out: KView[float], e: KView[float], f: KView[float], grid_info: GridInfo):
-    level = index(K)
-    if level == K(grid_info.nz - 1):
-        return f[0]
-    else:
-        return e[0] * out[1] + f[0]
+# with the init
+@scan_pass
+def back_substitution(out: KView[float], e: float, f: float):
+    return e * out[1] + f
 
-@scan_operator(forward=False, init=f[K.slice(-1)])  # the last level, visited first
-def back_substitution(out: KView[float], e: KView[float], f: KView[float]):
-    return e[0] * out[1] + f[0]
+scan(back_substitution, forward=False, init=f[K.slice(-1)])(e, f)  # init: the last level, visited first
+
+# with an if-condition on the index
+@scan_pass
+def back_substitution(out: KView[float], e: float, f: float, grid_info: GridInfo):
+    level = index(KDim)
+    if level == K(grid_info.nz - 1):
+        return f
+    else:
+        return e * out[1] + f
+
+scan(back_substitution, forward=False, init=0.0)(e, f, grid_info)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#composition|composition.3]]
@@ -886,7 +986,7 @@ def back_substitution(out: KView[float], e: KView[float], f: KView[float]):
 def normalized(x: Column) -> Column:
     return x / np.sum(x)  # the column-constant broadcast back over K
 
-x / gtx.sum(x, axis=K)
+x / gtx.sum(x, axis=KDim)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#composition|composition.4]]
@@ -900,20 +1000,25 @@ def species(q: Column, rho: Column) -> Column:
         out[k] = out[k - 1] * np.sqrt(rho[k]) + q[k]  # shared work, recomputed per species
     return out
 
-@scan_operator(init=0.0)
-def species(out: KView[float], q: KView[float], rho: KView[float]):
-    level = index(K)
-    if level == K(0):
-        return q[0]
-    else:
-        return out[-1] * sqrt(rho[0]) + q[0]
-
-@scan_operator(init=q[K(0)])
-def species(out: KView[float], q: KView[float], rho: KView[float]):
-    return out[-1] * sqrt(rho[0]) + q[0]
+# with the init
+@scan_pass
+def species(out: KView[float], q: float, rho: float):
+    return out[-1] * sqrt(rho) + q
 
 # written per species; fusing the calls (and the shared sqrt) is the toolchain's job
-a, b = species(q_a, rho), species(q_b, rho)
+a = scan(species, init=q_a[K(0)])(q_a, rho)
+b = scan(species, init=q_b[K(0)])(q_b, rho)
+
+# with an if-condition on the index
+@scan_pass
+def species(out: KView[float], q: float, rho: float):
+    level = index(KDim)
+    if level == K(0):
+        return q
+    else:
+        return out[-1] * sqrt(rho) + q
+
+scan(species, init=0.0)(q, rho)
 ```
 
 ```python
@@ -938,22 +1043,26 @@ def peak(a: Column, x: Column) -> tuple[Column, np.float64]:
         out[k] = a[k] * out[k - 1] + x[k]  # A1
     return out, np.float64(np.max(out))  # B1 over its per-level output
 
-@scan_operator(init=0.0)
-def running(out: KView[float], a: KView[float], x: KView[float]):
-    level = index(K)
-    if level == K(0):
-        return x[0]
-    else:
-        return a[0] * out[-1] + x[0]
-
-@scan_operator(init=x[K(0)])
-def running(out: KView[float], a: KView[float], x: KView[float]):
-    return a[0] * out[-1] + x[0]
+# with the init
+@scan_pass
+def running(out: KView[float], a: float, x: float):
+    return a * out[-1] + x
 
 @field_operator
-def peak(a: Field, x: Field):
-    out = running(a, x)
-    return out, gtx.max(out, axis=K)  # one pass if the toolchain fuses scan and reduction
+def peak(a: IKField, x: IKField):
+    out = scan(running, init=x[K(0)])(a, x)
+    return out, gtx.max(out, axis=KDim)  # one pass if the toolchain fuses scan and reduction
+
+# with an if-condition on the index
+@scan_pass
+def running(out: KView[float], a: float, x: float):
+    level = index(KDim)
+    if level == K(0):
+        return x
+    else:
+        return a * out[-1] + x
+
+scan(running, init=0.0)(a, x)
 ```
 
 ```python
@@ -980,14 +1089,14 @@ def div_then_scan(flux: Stack, a: Column) -> Stack:
         out[:, k] = a[k] * out[:, k - 1] + g[:, k]  # A1 per column
     return out
 
-@scan_operator(init=x[K(0)])  # running, as in composition.5
-def running(out: KView[float], a: KView[float], x: KView[float]):
-    return a[0] * out[-1] + x[0]
+@scan_pass  # running, as in composition.5
+def running(out: KView[float], a: float, x: float):
+    return a * out[-1] + x
 
 @field_operator
-def div_then_scan(flux: Field, a: Field) -> Field:
+def div_then_scan(flux: IKField, a: IKField) -> IKField:
     g = flux(Ioff[1]) - flux  # horizontal-offset producer
-    return running(a, g)  # fuses into the scan's k-loop: columns stay independent
+    return scan(running, init=g[K(0)])(a, g)  # fuses into the scan's k-loop: columns stay independent
 ```
 
 ```python
@@ -1074,23 +1183,220 @@ def departure_cell(phi, cellmass, w):
 
 ## Requirements
 
+In the "needs" tables: F = frontend syntax, T = type system, D = domain/extent
+analysis, L = lowering.
+
+### Call form of the scan and runtime init
+
+**Decision (25 Nov):** Option 4, JAX-scan style. Open: the name of the pass's
+decorator, see "Names".
+
+#### Option 4 (chosen): `scan` builtin applied to a scan pass (the form used in Boundary conditions, Option 1):
+
+```python
+@scan_pass  # decorator of the per-level function, see "Names" below
+def _interior(out: KView[float], x: float) -> float:
+    return 0.5 * out[-1] + x
+
+@field_operator
+def two_sided(x: IKField, seed: float, top: float) -> IKField:
+    k_range = (KDim, x.domain[KDim].start, x.domain[KDim].stop - 1)
+    interior = scan(_interior, range=k_range, forward=True, init=seed)(x)  # the form merged in gt4py#3065
+    # other spellings of the same call:
+    # interior = scan(_interior, x, init=seed, forward=True, range=k_range)
+    # interior = scan_op(x, init=seed, forward=True, range=k_range)(_interior)
+    return concat_where(KDim < x.domain[KDim].stop - 1, interior, top)  # top BC outside the scan
+```
+
+All scan arguments (`init`, `forward`, `range`) go to the builtin; the pass's
+decorator takes none. `range` names the dimension, so there is no `axis`
+([gt4py#3129][gt4py/scan/4]). In the `KView` proposal the carry annotation
+still fixes the variant and `m`. The three spellings differ only in where the
+pass and the inputs go; this document uses the first
+([gt4py#3065][gt4py/scan/1]).
+
+- Advantages:
+  - all scan arguments in one place
+  - the pass is reusable for either direction or another range
+  - mirrors `jax.lax.scan`
+  - in the gt4py#3065 form `scan(scan_pass, ...)` has the type of a scan operator,
+    so the inputs are checked as for `@scan_operator`
+- Disadvantages:
+  - a second way to write a scan next to `@scan_operator`
+  - a pass with `KView` parameters is not callable on its own
+  - in the one-call form the builtin is variadic over the pass's inputs, so
+    checking `x` against `_interior` needs the builtin typed from the pass's
+    signature
+
+#### Names
+
+The names follow havogt's PR stack, which starts at
+[gt4py#3065][gt4py/scan/1]:
+
+- `scan`: the builtin, called inside a field operator.
+- *scan pass*: the per-level function given to `scan`, carry first.
+- `@scan_operator`: the decorator form, a scan pass with its scan arguments
+  fixed at the definition. It stays next to `scan`.
+
+In the stack a scan pass is a `@field_operator` on scalars; there is no
+decorator for it. A pass with `KView` parameters (`out[-1]`, `x[1]`) is not a
+field operator on its own. Open: either `@field_operator` accepts `KView`
+parameters when used as a pass, or such a pass gets its own decorator.
+Candidates for the decorator:
+
+- `scan_pass`, `scan_body`: say what the function is for; not reusable outside
+  a scan. `scan_pass` is the stack's name for the role.
+- `scalar_operator`: says what the function is, a per-level function on scalars
+  and `KView`s, in line with `field_operator` and `scan_operator`. Such a
+  function is also callable from a field operator on K-less values, which
+  removes the `*_scalar` field-operator twins workaround.
+
+Recommendation, if `KView` is adopted: `@scan_pass` for a pass with `KView`
+parameters; a pass on plain scalars stays a `@field_operator`, as in the
+stack. One `scan` builtin suffices if the inclusive or exclusive variant
+follows the carry annotation (`KView` carry: exclusive). Separate names `scan_exclusive`/`scan_inclusive`
+(as in Boundary Conditions, Option 1) only if the variant should be visible at
+the call.
+
+#### Option 1: Define scan_operator inside field_operator:
+
+> [!note]- Not chosen: Option 1, scan_operator defined inside the field operator
+>
+> ```python
+> @field_operator
+> def two_sided(x: IKField, seed: float, top: float) -> IKField:
+>     @scan_operator(init=seed)
+>     def _interior(out: KView[float], x: float) -> float:
+>         return 0.5 * out[-1] + x
+>
+>     interior = _interior(x, range=(KDim, x.domain[KDim].start, x.domain[KDim].stop - 1))
+>     return concat_where(KDim < x.domain[KDim].stop - 1, interior, top)
+> ```
+>
+> - Advantages:
+>   - `seed` is simply in scope, no new argument or keyword
+>   - the pass sits next to its only use
+> - Disadvantages:
+>   - nested `def` is not supported today (closure capture and typing of
+>     captured variables are new frontend work)
+>   - the pass cannot be reused in another field operator
+
+#### Option 2: `init=` at the call of the scan operator:
+
+> [!note]- Not chosen: Option 2, init at the call of the scan operator
+>
+> ```python
+> @scan_operator(forward=True)  # forward stays in the decorator, init and range move to the call
+> def _interior(out: KView[float], x: float) -> float:
+>     return 0.5 * out[-1] + x
+>
+>
+> @field_operator
+> def two_sided(x: IKField, seed: float, top: float) -> IKField:
+>     interior = _interior(x, init=seed, range=(KDim, x.domain[KDim].start, x.domain[KDim].stop - 1))  # init checked against the carry annotation
+>     return concat_where(KDim < x.domain[KDim].stop - 1, interior, top)
+>
+>
+> two_sided(x, seed, top)
+> ```
+>
+> A decorator default (`@scan_operator(forward=True, init=0.0)`)
+> stays possible; the call-site `init=` overrides it.
+>
+> - Advantages:
+>   - smallest change, `init` is already an argument of the scan in the lowering
+>   - the pass stays reusable
+>   - `init` is type-checked against the carry annotation
+> - Disadvantages:
+>   - the scan parameters are split between decorator (`forward`) and
+>     call (`init`, `range`)
+>   - the precedence of a decorator default over the call-site value has to be
+>     defined
+
+#### Option 3: Pass init as String -> becomes implicit parameter of the function (Type?):
+
+> [!note]- Not chosen: Option 3, init passed as a string
+>
+> ```python
+> @scan_operator(init="seed")
+> def _interior(out: KView[float], x: float) -> float:
+>     return 0.5 * out[-1] + x
+>
+>
+> @field_operator
+> def two_sided(x: IKField, seed: float, top: float) -> IKField:
+>     interior = _interior(x, seed=seed, range=(KDim, x.domain[KDim].start, x.domain[KDim].stop - 1))  # type of `seed` = type of the carry
+>     return concat_where(KDim < x.domain[KDim].stop - 1, interior, top)
+> ```
+>
+> For a `KView[float, m]` carry with `m > 1` or a tuple carry the implicit parameter would have to be `m` levels or a tuple, which a bare name cannot express.
+>
+> - Advantages:
+>   - the call looks like an ordinary keyword argument
+>   - the pass names what it needs
+> - Disadvantages:
+>   - a string-typed API with no static checking
+>   - the type comes only from the carry annotation
+>   - `m`-level and tuple inits cannot be named
+>   - an expression parser is needed if expressions are allowed
+
+#### What each variant needs
+
+| Option | F | T | L |
+| --- | --- | --- | --- |
+| 1 nested `def` | nested `def` in `field_operator`, closure capture | captured variables typed from the enclosing scope | hoisting of the nested scan |
+| 2 call-site `init=` | `init=` keyword at the call, decorator init optional | checked against the carry annotation | nothing, `init` is already a scan argument |
+| 3 string | string -> implicit keyword parameter; expression parser if expressions are allowed | type from the carry annotation, no static checking | nothing |
+| 4 `scan` builtin | `scan(scan_pass, range=, forward=, init=)(inputs)` builtin; a decorator for passes with `KView` parameters | `scan(scan_pass, ...)` typed as a scan operator from the pass's signature (inputs, carry) | a stencil cannot reference outer symbols, so a runtime `init` is passed as an argument of the scan ([gt4py#3066][gt4py/scan/2], open: `init` a scalar or a field without the scan dimension) |
+
+### Range of the scan
+
+```python
+scan(scan_pass, range=(KDim, k_start, k_end), init=0.0)(w)
+```
+
+- `range=(KDim, start, stop)`: half-open; it names the scan dimension, so there
+  is no `axis=` (open PRs [gt4py#3067][gt4py/scan/3],
+  [gt4py#3129][gt4py/scan/4]).
+- Bounds: absolute levels, scalar `int32`, may be runtime values
+  (`grid_info.nz - 1`).
+- Bounds relative to an input: `(KDim, x.domain[KDim].start, x.domain[KDim].stop - 1)`.
+- `range` is required, as in the open PRs: a default taken from the inputs
+  would need forward domain inference. Examples and reductions that omit it
+  mean the full vertical range, `(KDim, 0, grid_info.nz)`.
+- Per-column bounds (a field `k_start`, C3): not a range but a mask, lowered
+  to a guard. Without them the start is tested in the pass (C3,
+  if-condition variant).
+
+#### What it needs
+
+| Variant | F | T | D | L |
+| --- | --- | --- | --- | --- |
+| `range=` | `range=` keyword; access to the domain of a field for relative bounds | `(vertical dimension, int, int)` | the range is kept, not replaced by the one the consumers ask for | the bounds become the K range of the scan's domain |
+
 ### Inclusive vs. exclusive
+
+**Decision (25 Nov):** both variants stay in the frontend for now. How a scan
+selects its variant is open. Proposed: by the carry annotation, a `KView` carry
+is exclusive, a plain carry is inclusive (see "`KView` carry"). Folds (`fold=True`, B1–B4) are always
+inclusive: they write no level, so the init is only the carry before the first
+level (see "`reduce` and `fold` (B1–B4)" under Reductions).
 
 #### Option 1: Inclusive scan 
 
-The body computes every level, including the first. `init` is the carry read at
+The pass computes every level, including the first. `init` is the carry read at
 the first level and is never written (today's `scan_operator`, `jax.lax.scan`,
 Haskell `mapAccumL`).
 
 - Advantages:
-  - no branch when the first level is the body applied to a neutral seed
-    (`✓ (fold)` verdicts)
+  - no branch when the first level is the pass applied to a neutral seed
+    (`✓ (absorbed)` verdicts)
 - Disadvantages:
   - any other first level (`out[0] = seed`) needs an `if` on the index
 
 #### Option 2: Exclusive scan
 
-`init` is the output on the first `m` levels; the body computes the rest
+`init` is the output on the first `m` levels; the pass computes the rest
 (`KView[T, m]` carry; Haskell `scanl`, Blelloch's exclusive scan with the
 identity as init).
 
@@ -1099,52 +1405,47 @@ identity as init).
   - `init` may be an expression of the inputs at the first level
     (`2 * inp[K(0)]`)
 - Disadvantages:
-  - a first level that is the body applied to a seed is restated in the init
+  - a first level that is the pass applied to a seed is restated in the init
 
 #### Example: tridiagonal forward sweep
 
 ```python
-@scan_operator(init=(0.0, 0.0))  # inclusive: neutral seed
+@field_operator
 def forward_sweep(state: tuple[float, float], a: float, b: float, c: float, d: float) -> tuple[float, float]:
     q_km1, dp_km1 = state
     norm = 1.0 / (b + a * q_km1)
     return -c * norm, (d - a * dp_km1) * norm
 
+scan(forward_sweep, init=(0.0, 0.0))(a, b, c, d)  # inclusive: neutral seed
 
-@scan_operator(init=(-c[K(0)] / b[K(0)], d[K(0)] / b[K(0)]))  # exclusive: first level restated
+@scan_pass
 def forward_sweep(out: tuple[KView[float], KView[float]], a: float, b: float, c: float, d: float) -> tuple[float, float]:
     q, dp = out
     norm = 1.0 / (b + a * q[-1])
     return -c * norm, (d - a * dp[-1]) * norm
+
+scan(forward_sweep, init=(-c[K(0)] / b[K(0)], d[K(0)] / b[K(0)]))(a, b, c, d)  # exclusive: first level restated
 ```
 
 For a seeded first level see Boundary Conditions, Option 1 (exclusive) and
 Option 2 (inclusive) below.
 
-#### Comparison and decision
+#### Comparison
 
-Both are equally expressive: inclusive with body `f` and seed `s` equals
+Both are equally expressive: inclusive with pass `f` and seed `s` equals
 exclusive with `init=f(s, x[K(0)])`; exclusive with `init=v` equals inclusive
 with `if level == K(0): return v`. The choice only decides where a first level
-that differs from the body is written: in the `init` (exclusive) or in a branch
-of the body (inclusive). Literature and sources:
+that differs from the pass is written: in the `init` (exclusive) or in a branch
+of the pass (inclusive). Literature and sources:
 [[personal/tehrengruber/scan-design/scan-discussion|scan discussion]], 30 Oct,
 TODO 1.
 
-**Decision (25 Nov):** both variants stay in the frontend for now. The carry
-annotation selects the variant: a `KView` carry is exclusive, a plain carry is
-inclusive (see "kview in the carry"). Folds (`fold=True`, B1–B4) are always
-inclusive: they write no level, so the init is only the carry before the first
-level (see "`reduce` and `fold` (B1–B4)" under Reductions).
-
 #### What each variant needs
 
-F = frontend syntax, T = type system, D = domain/extent analysis, L = lowering.
-
-| Variant   | Needs                                                                                                                                                                                                                                                       |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Inclusive | F: nothing (today's semantics). T: `init` has the carry type. L: nothing. A first level that differs from the body needs index access, see "Accessing index inside the operator".                                                                            |
-| Exclusive | F: field-valued `init`, K-literal slicing in `__getitem__` of fields (`x[K(0)]`, `x[K(0):K(2)]`) with relative slicing (`f[K.slice(-1)]`), `K(...)` of a runtime scalar for a single level (`x[K(k0)]`), tuple comprehensions over `range(<literal>)` unrolled at compile time (`tuple(x[K(k0 + i)] for i in range(m))`), `m`-level init forms. T: a K domain of static length for literal slices (e.g. `Field[Dims[I, K[2]], T]`), so that the init can be checked against `m`; `init` checked against the carry annotation, `m` levels of `T` per `KView[T, m]` slot (plain slots of a tuple carry keep the inclusive init, A2). D: an init slice is a sub-domain of the input, no extent beyond it; the init occupies the first `m` levels of the range, the body runs on the rest; a `range=` beyond the inputs when the output is longer than them (A1.3). L: write the init levels, start the body at level `m`. |
+| Variant | F | T | D | L |
+| --- | --- | --- | --- | --- |
+| Inclusive | nothing (today's semantics); a first level that differs from the pass needs index access, see "Index access" | `init` has the carry type | – | nothing |
+| Exclusive | field-valued `init`, K-literal slicing in `__getitem__` of fields (`x[K(0)]`, `x[K(0):K(2)]`) with relative slicing (`f[K.slice(-1)]`), `K(...)` of a runtime scalar for a single level (`x[K(k0)]`), tuple comprehensions over `range(<literal>)` unrolled at compile time (`tuple(x[K(k0 + i)] for i in range(m))`), `m`-level init forms | a K domain of static length for literal slices (e.g. `Field[Dims[I, K[2]], T]`), so that the init can be checked against `m`; `init` checked against the carry annotation, `m` levels of `T` per `KView[T, m]` slot (plain slots of a tuple carry keep the inclusive init, A2) | an init slice is a sub-domain of the input, no extent beyond it; the init occupies the first `m` levels of the range, the pass runs on the rest; a `range=` beyond the inputs when the output is longer than them (A1.3) | write the init levels, start the pass at level `m` |
 
 ### Slicing fields at K levels
 
@@ -1162,172 +1463,13 @@ The exclusive init is a field slice at given K levels (`init=x[K(0)]`,
   has a *static* length (2 here).
 
 What it needs: the "Exclusive" row of the table above. How the slice length
-is checked against the level count `m` of the carry: "kview in the carry".
+is checked against the level count `m` of the carry: "`KView` carry".
 [gt4py#3066][gt4py/scan/2] (open) accepts a K-less `init` and rejects one over
 the scan dimension, so the multi-level slice goes beyond it.
 
-### Call form of the scan and runtime init
-
-#### Option 1: Define scan_operator inside field_operator:
-
-```python
-@field_operator
-def two_sided(x: IKField, seed: float) -> IKField:
-    @scan_operator(init=seed)
-    def _interior(out: KView[float], x: KView[float]) -> float:
-        return 0.5 * out[-1] + x[0]
-
-    return _interior(x, range=(K, x.domain[K].start, x.domain[K].stop - 1))
-```
-
-- Advantages:
-  - `seed` is simply in scope, no new argument or keyword
-  - the body sits next to its only use
-- Disadvantages:
-  - nested `def` is not supported today (closure capture and typing of
-    captured variables are new frontend work)
-  - the body cannot be reused in another field operator
-
-#### Option 2: `init=` at the call of the scan operator:
-
-```python
-@scan_operator(forward=True)  # forward stays in the decorator, init and range move to the call
-def _interior(out: KView[float], x: KView[float]) -> float:
-    return 0.5 * out[-1] + x[0]
-
-
-@field_operator
-def two_sided(x: IKField, seed: float, top: float) -> IKField:
-    interior = _interior(x, init=seed, range=(K, x.domain[K].start, x.domain[K].stop - 1))  # init checked against the carry annotation
-    return concat_where(x.domain[K][:-1], interior, top)
-
-
-two_sided(x, seed, top)
-```
-
-A decorator default (`@scan_operator(forward=True, init=0.0)`)
-stays possible; the call-site `init=` overrides it.
-
-- Advantages:
-  - smallest change, `init` is already an argument of the scan in the lowering
-  - the body stays reusable
-  - `init` is type-checked against the carry annotation
-- Disadvantages:
-  - the scan parameters are split between decorator (`forward`) and
-    call (`init`, `range`)
-  - the precedence of a decorator default over the call-site value has to be
-    defined
-
-#### Option 3: Pass init as String -> becomes implicit parameter of the function (Type?):
-
-```python
-@scan_operator(init="seed")
-def _interior(out: KView[float], x: KView[float]) -> float:
-    return 0.5 * out[-1] + x[0]
-
-
-@field_operator
-def two_sided(x: IKField, seed: float) -> IKField:
-    return _interior(x, seed=seed, range=(K, x.domain[K].start, x.domain[K].stop - 1))  # type of `seed` = type of the carry
-```
-
-For a `KView[float, m]` carry with `m > 1` or a tuple carry the implicit parameter would have to be `m` levels or a tuple, which a bare name cannot express.
-
-- Advantages:
-  - the call looks like an ordinary keyword argument
-  - the body names what it needs
-- Disadvantages:
-  - a string-typed API with no static checking
-  - the type comes only from the carry annotation
-  - `m`-level and tuple inits cannot be named
-  - an expression parser is needed if expressions are allowed
-
-#### Option 4: `scan` builtin applied to a scan pass (the form used in Boundary conditions, Option 1):
-
-```python
-@scan_pass  # decorator of the per-level function, see "Names" below
-def _interior(out: KView[float], x: KView[float]) -> float:
-    return 0.5 * out[-1] + x[0]
-
-
-@field_operator
-def two_sided(x: IKField, seed: float, top: float) -> IKField:
-    k_range = (K, x.domain[K].start, x.domain[K].stop - 1)
-    interior = scan(_interior, x, init=seed, forward=True, range=k_range)
-    # same call, curried spelling:
-    # interior = scan_op(x, init=seed, forward=True, range=k_range)(_interior)
-    # form merged in gt4py#3065:
-    # interior = scan(_interior, range=k_range, forward=True, init=seed)(x)
-    return concat_where(x.domain[K][:-1], interior, top)  # top BC outside the scan
-```
-
-Like Option 2, but all scan arguments (`init`, `forward`, `range`) are passed
-to the builtin; the pass's decorator takes none. The pass still fixes the
-variant and the level count `m` through its carry annotation (`KView` carry:
-exclusive). `range` names the dimension, so there is no separate `axis` (as in
-[gt4py#3129][gt4py/scan/4]). Same shape as `jax.lax.scan(f, init, xs)`. The three spellings differ only in where the pass
-and the inputs go: both in one call, inputs first and pass last (`scan_op`), or
-pass first and inputs last ([gt4py#3065][gt4py/scan/1]).
-
-- Advantages:
-  - all scan arguments in one place
-  - the pass is reusable for either direction or another range
-  - mirrors `jax.lax.scan`
-  - in the gt4py#3065 form `scan(pass, ...)` has the type of a scan operator,
-    so the inputs are checked as for `@scan_operator`
-- Disadvantages:
-  - a second way to write a scan next to `@scan_operator`
-  - a pass with `KView` parameters is not callable on its own
-  - in the one-call form the builtin is variadic over the pass's inputs, so
-    checking `x` against `_interior` needs the builtin typed from the pass's
-    signature
-
-#### What each variant needs
-
-F = frontend syntax, T = type system, L = lowering.
-
-| Option                 | Needs                                                                                                                                                                         |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 nested `def`         | F: nested `def` in `field_operator`, closure capture. T: captured variables typed from the enclosing scope. L: hoisting of the nested scan.                                   |
-| 2 call-site `init=`    | F: `init=` keyword at the call, decorator init optional. T: checked against the carry annotation. L: nothing, `init` is already a scan argument.                              |
-| 3 string               | F: string -> implicit keyword parameter; expression parser if expressions are allowed. T: type from the carry annotation, no static checking. L: nothing.                           |
-| 4 `scan` builtin       | F: `scan(pass, range=, forward=, init=)(inputs)` builtin; a decorator for passes with `KView` parameters. T: `scan(pass, ...)` typed as a scan operator from the pass's signature (inputs, carry). L: a stencil cannot reference outer symbols, so a runtime `init` is passed as an argument of the scan ([gt4py#3066][gt4py/scan/2], open: `init` a scalar or a field without the scan dimension). |
-
-**Decision (25 Nov):** Option 4, JAX-scan style. Open: the name of the pass's
-decorator, see "Names".
-
-#### Names
-
-The names follow havogt's PR stack, which starts at
-[gt4py#3065][gt4py/scan/1]:
-
-- `scan`: the builtin, called inside a field operator.
-- *scan pass*: the per-level function given to `scan`, carry first. This is
-  what this document calls the body.
-- `@scan_operator`: the decorator form, a scan pass with its scan arguments
-  fixed at the definition. It stays next to `scan`.
-
-In the stack a scan pass is a `@field_operator` on scalars; there is no
-decorator for it. A pass with `KView` parameters (`out[-1]`, `x[1]`) is not a
-field operator on its own. Open: either `@field_operator` accepts `KView`
-parameters when used as a pass, or such a pass gets its own decorator.
-Candidates for the decorator:
-
-- `scan_pass`, `scan_body`: say what the function is for; not reusable outside
-  a scan. `scan_pass` is the stack's name for the role.
-- `scalar_operator`: says what the function is, a per-level function on scalars
-  and `KView`s, in line with `field_operator` and `scan_operator`. Such a
-  function is also callable from a field operator on K-less values, which
-  removes the `*_scalar` field-operator twins workaround.
-
-Recommendation: `@scan_pass` for a pass with `KView` parameters; a pass on
-plain scalars stays a `@field_operator`, as in the stack. One `scan` builtin
-suffices: the inclusive or exclusive variant follows the carry annotation
-(`KView` carry: exclusive). Separate names `scan_exclusive`/`scan_inclusive`
-(as in Boundary Conditions, Option 1) only if the variant should be visible at
-the call.
-
 ### Boundary conditions
+
+**Decision (25 Nov):** Option 1 preferred.
 
 ```python
 def two_sided(x: Column, bottom: float, top: float) -> Column:
@@ -1339,68 +1481,57 @@ def two_sided(x: Column, bottom: float, top: float) -> Column:
     return out
 ```
 
-#### Option 1: Using init:
-
+#### Option 1 (preferred): Using init:
 
 ```python
 @scan_pass
-def _interior(out: KView[float], x: KView[float]) -> float:
-    return 0.5 * out[-1] + x[0]
-
+def _interior(out: KView[float], x: float) -> float:
+    return 0.5 * out[-1] + x
 
 @field_operator
 def two_sided(x: IKField, bottom: float, top: float) -> IKField:
-    k_range = (K, x.domain[K].start, x.domain[K].stop - 1)
-    interior = scan_exclusive(_interior, range=k_range, init=bottom)(x)  # K[0] written from init, body on K[1:-1]
-    return concat_where(x.domain[K][:-1], interior, top)  # top BC outside the scan
+    k_range = (KDim, x.domain[KDim].start, x.domain[KDim].stop - 1)
+    interior = scan_exclusive(_interior, range=k_range, init=bottom)(x)  # K[0] written from init, pass on K[1:-1]
+    return concat_where(KDim < x.domain[KDim].stop - 1, interior, top)  # top BC outside the scan
 ```
 
 - Advantages:
-  - the body is branch-free and needs no index access
+  - the pass is branch-free and needs no index access
   - better compatibility with JAX
-  - the body never runs on the first level, so `out[-1]` needs no guard there
+  - the pass never runs on the first level, so `out[-1]` needs no guard there
 - Disadvantages:
   - covers only the boundary at the start of the scan; anything else needs
-    `concat_where`
+    `concat_where`, or `end=` (proposed in A1.4: the value written on the last
+    level of the range, the counterpart of the exclusive `init`)
   - needs a runtime `init` (decided: Option 4 of "Call form of the scan and
     runtime init")
 
 #### Option 2: Using if-condition:
 
-```python
-@scan_operator(init=0.0)  # init never read
-def two_sided(out: KView[float], x: KView[float], bottom: float, top: float, grid_info: GridInfo) -> float:
-    level = index(K)
-    if level == K(0):
-        return bottom
-    elif level == K(grid_info.nz - 1):
-        return top
-    else:
-        return 0.5 * out[-1] + x[0]
-
-    
-@scan_operator(init=0.0)  # init never read
-def two_sided(out: KView[float], x: KView[float], bottom: float, top: float, grid_info: GridInfo) -> float:
-    level = index(K)
-    if level == K(0):
-        return bottom
-    elif K(0) < level < K(grid_info.nz - 1):
-        return 0.5 * out[-1] + x[0]
-    else:
-      return top
-
-two_sided(x, bottom, top, grid_info)
-```
-
-- Advantages:
-  - more flexible: any level can get its own value, at either end
-  - easier to understand: the whole column is one function
-- Disadvantages:
-  - harder to check correctness
-  - the init value is not used
-  - needs a way to access the index inside the operator (see below)
-  - every level evaluates the branches, unless the lowering splits the loop
-    per region (see the table)
+> [!note]- Not preferred: Option 2, if-condition
+>
+> ```python
+> @scan_pass
+> def two_sided(out: KView[float], x: float, bottom: float, top: float, grid_info: GridInfo) -> float:
+>     level = index(KDim)
+>     if level == K(0):
+>         return bottom
+>     elif level == K(grid_info.nz - 1):
+>         return top
+>     else:
+>         return 0.5 * out[-1] + x
+>
+> scan(two_sided, init=0.0)(x, bottom, top, grid_info)  # init never read
+> ```
+>
+> - Advantages:
+>   - more flexible and easier to understand
+> - Disadvantages:
+>   - harder to check correctness
+>   - the init value is not used
+>   - needs a way to access the index inside the operator (see below)
+>   - every level evaluates the branches, unless the lowering splits the loop
+>     per region (see the table)
 
 Note, from the frontend perspective: if we don't want the user to need to
 keep track of the level they are on, then the init value has
@@ -1409,16 +1540,15 @@ output of the scan operator on the first level(s)).
 
 #### What each variant needs
 
-F = frontend syntax, T = type system, D = domain/extent analysis, L = lowering.
+| Option | F | T | D | L |
+| --- | --- | --- | --- | --- |
+| 1 `init` | as the exclusive scan in "Inclusive vs. exclusive", plus a runtime init (Option 4 of "Call form of the scan and runtime init") | as the exclusive scan | as the exclusive scan; `range=` for the pass's sub-range. Two-sided: `concat_where` + `interior(Koff[-1])` outside (composition.1), or `end=` (A1.4) | as the exclusive scan |
+| 2 `if`-condition | index access (one of the two options below); `if` on index conditions; `init` optional | index type `K`, end anchor | guard-refined extents (`out[-1]` under `level != K(0)`) | the k-loop must be split into one branch-free loop per region of the index conditions (level 0, interior, last level), as GridTools intervals do; this must be guaranteed, not an optional optimization, else every interior level evaluates the boundary branches (A2 today) |
 
-| Option           | Needs                                                                                                                                                                                                                                                                                                                                                                  |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 `init`         | The exclusive scan (F, T, D, L as in "Inclusive vs. exclusive") plus a runtime init (Option 4 of "Call form of the scan and runtime init"). D: `range=` for the body's sub-range. Two-sided: `concat_where` + `interior(Koff[-1])` outside (composition.1), or `end=` (A1.4).                                                                                                                      |
-| 2 `if`-condition | F: index access (one of the two options below); `if` on index conditions; `init` optional. T: index type `K`, end anchor. D: guard-refined extents (`out[-1]` under `level != K(0)`). L: the k-loop must be split into one branch-free loop per region of the index conditions (level 0, interior, last level), as GridTools intervals do; this must be guaranteed, not an optional optimization, else every interior level evaluates the boundary branches (A2 today). |
+### Index access
 
-**Decision (25 Nov):** Option 1 preferred.
-
-### Accessing index inside the operator
+**Decision (25 Nov):** Option 2, the `index` builtin. `fold` stays independent of
+the index access.
 
 Used as a condition (`level == K(0)`, boundary conditions) or as a value (B2,
 shown here):
@@ -1432,42 +1562,20 @@ def argmin(x: Column) -> int:
     return k_best
 ```
 
-#### Option 1: `index_var` parameter:
-
-> [!note]- Not chosen: details
->
-> ```python
-> @scan_operator(fold=True, index_var="level", init=(np.inf, K(0)))
-> def argmin(state: tuple[float, K], level: K, x: KView[float]) -> tuple[float, K]:
->     best, k_best = state
->     if x[0] < best:
->         return x[0], level
->     return best, k_best
-> ```
->
-> - Advantages:
->   - the level is a typed parameter, visible in the signature
->   - no new builtin
-> - Disadvantages:
->   - the parameter is not passed at the call, so signature and call differ
->   - a string in the decorator names the parameter, with no static link
->   - only available in scan bodies: not in `reduce`, which has no body
->     parameter to bind, so this example stays in the earlier `fold=True` form
-
-#### Option 2: `index` builtin:
+#### Option 2 (chosen): `index` builtin:
 
 ```python
 def smaller(a: tuple[float, K], b: tuple[float, K]) -> tuple[float, K]:
     return a if a[0] <= b[0] else b
 
 @field_operator
-def argmin(x: Field) -> Field:
+def argmin(x: IKField) -> gtx.Field[gtx.Dims[IDim], K]:
     # GTIR already has `index(dim)` (used by the concat_where transformation)
-    _, k_best = reduce(smaller, (x, index(K)), range=(K, x.domain[K].start, x.domain[K].stop))
+    _, k_best = reduce(smaller, (x, index(KDim)), range=(KDim, x.domain[KDim].start, x.domain[KDim].stop))
     return k_best
 ```
 
-Inside a scan body it is read the same way: `level = index(K)`.
+Inside a scan pass it is read the same way: `level = index(KDim)`.
 
 - Advantages:
   - signature and call match
@@ -1479,6 +1587,27 @@ Inside a scan body it is read the same way: `level = index(K)`.
   - the builtin yields a field over `K` that has to be read at the current
     level inside the scan
 
+#### Option 1: `index_var` parameter:
+
+> [!note]- Not chosen: Option 1, index_var parameter
+>
+> ```python
+> @scan_operator(fold=True, index_var="level", init=(np.inf, K(0)))
+> def argmin(state: tuple[float, K], level: K, x: float) -> tuple[float, K]:
+>     best, k_best = state
+>     if x < best:
+>         return x, level
+>     return best, k_best
+> ```
+>
+> - Advantages:
+>   - the level is a typed parameter, visible in the signature
+>   - no new builtin
+> - Disadvantages:
+>   - the parameter is not passed at the call, so signature and call differ
+>   - a string in the decorator names the parameter, with no static link
+>   - only available in scan passes, not in `reduce`
+
 #### The index type `K`
 
 Both options need the same index type `K`:
@@ -1486,252 +1615,42 @@ Both options need the same index type `K`:
 - literals: `K(0)` (BCs, B2)
 - comparison: `level == K(0)`, `level < K(2)` (A1.1)
 - `±const` arithmetic: `level == K(grid_info.nz - 2)` (C1)
-- last level: `K(grid_info.nz - 1)`, or `K.stop - 1` relative to the scan range
+- last level: `K(grid_info.nz - 1)`, or `K.stop - 1` (proposed: `K.stop` is the
+  stop of the scan range)
 - from an `int32` field: `level == k_start`, `k_start` per column (C3)
 - as carry and output type: `(best, k_best)` (B2)
 
 #### What each variant needs
 
-F = frontend syntax, T = type system, L = lowering.
-
-| Option        | Needs                                                                                                                                                                      |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 `index_var` | F: decorator keyword, parameter removed from the call signature. T: index type `K` (list above). L: as Option 2, the parameter is bound to GTIR `index(K)`. |
-| 2 `index`     | F: `index(dim)` in scan (and field operator) bodies. T: index type `K` (list above). L: GTIR `index(dim)` (an integer field over `dim`), read at the current level inside the scan. |
+| Option | F | T | L |
+| --- | --- | --- | --- |
+| 1 `index_var` | decorator keyword, parameter removed from the call signature | index type `K` (list above) | as Option 2, the parameter is bound to GTIR `index(KDim)` |
+| 2 `index` | `index(dim)` in scan passes and field operator bodies | index type `K` (list above) | GTIR `index(dim)` (an integer field over `dim`), read at the current level inside the scan |
 
 #### The index in folds (B2–B4)
 
 In the folds B2–B4 (see "`reduce` and `fold` (B1–B4)" under Reductions) the
 index is a *value* stored in the carry and returned, not only a condition. Both
-index options provide a `K`-typed value, so both work for folds. The builtin is
-preferred because:
+index options provide a `K`-typed value in a `fold=True` scan; only the builtin
+also works in `reduce`. The builtin is preferred because:
 
 - a fold has no per-level output, so the index is just another K-bearing
-  input of the body; a decorator keyword that takes over a parameter adds
+  input of the pass; a decorator keyword that takes over a parameter adds
   nothing;
-- `index(K)` is also needed in field operators (`concat_where` regions,
+- `index(KDim)` is also needed in field operators (`concat_where` regions,
   `K`-valued fields from `int32` as in C3), so one builtin covers all uses.
 
-**Decision (25 Nov):** Option 2, the `index` builtin. `fold` stays independent of
-the index access.
+### Carry and output
 
-### Define scan output domain
+**Decision:** Option 3. Let's take the jax scan. It is compatible and easy. Might add a little boilerplate (we should investigate this), but this could be solved when needed.
 
-```python
-scan(pass, range=(K, k_start, k_end), init=0.0)(w)
-```
+**Refinement (11 Dec):** the pair return is opt-in, `scan(..., split_carry=True)`.
+The default, `split_carry=False`, keeps today's single return (carry == out).
+With `split_carry=True` the scan is `jax.lax.scan`: the pass returns
+`(carry, out)` and the call returns `(final carry, stacked outputs)`.
+The examples in this document use this form (A3).
 
-- `range=(K, start, stop)`: half-open; it names the scan dimension, so there
-  is no `axis=` (open PRs [gt4py#3067][gt4py/scan/3],
-  [gt4py#3129][gt4py/scan/4]).
-- Bounds: absolute levels, scalar `int32`, may be runtime values
-  (`grid_info.nz - 1`).
-- Bounds relative to an input: `(K, x.domain[K].start, x.domain[K].stop - 1)`.
-- `range` is required, as in the open PRs: a default taken from the inputs
-  would need forward domain inference. Examples that omit `range=` mean the
-  full vertical range of the grid, `(K, 0, nlev)`.
-- Per-column bounds (a field `k_start`, C3): not a range but a mask, lowered
-  to a guard. Without them the start is tested in the body (C3, first
-  variant).
-
-#### What it needs
-
-F = frontend syntax, T = type system, D = domain/extent analysis, L = lowering.
-
-| Variant  | Needs                                                                                                                                                                                              |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `range=` | F: `range=` keyword; access to the domain of a field for relative bounds. T: `(vertical dimension, int, int)`. D: the range is kept, not replaced by the one the consumers ask for. L: the bounds become the K range of the scan's domain. |
-
-### kview in the inputs
-
-
-```python
-def body(out: KView[float], x: KView[float], c: float, mask: KView[bool]) -> float:
-    x[0]       # current level
-    x[-1]      # previous level
-    x[1]       # lookahead
-    x[0:m]     # window over a local dimension
-    x[-1/2]    # staggered neighbour (A1.2)
-    c          # K-less input
-```
-
-#### What it needs
-
-F = frontend syntax, T = type system, D = domain/extent analysis, L = lowering.
-
-| Variant        | Needs                                                                                                                                                                                                                                                                       |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `KView` inputs | F: `KView[T]` annotation, literal-offset subscripts (`x[-1]`, `x[1]`), slices (`x[0:m]`). T: `KView[T]`, static-offset `__getitem__`, `x: T` sugar, K-less inputs as plain values, window slices over a local dimension. D: per-input extents, guard-refined, checked against the range (no implicit shrinking). L: k-caches (GTFN), pre-shifted leaves (JAX), shifted views (embedded); half offsets blocked on staggering. |
-
-### kview in the carry
-
-```python
-def body(carry: KView[float, m], ...) -> float  # carry[-1..-m] forward, carry[1..m] backward; carry[0] unreadable
-```
-
-- `KView[T, m]`: the body may read the last `m` written levels (`carry[-1]` is
-  the value returned one level ago, the return value is the implicit
-  `carry[0]`).
-- the init is *written* as the first `m` levels of the range; the body runs on
-  the rest (composition.2/4, A1.1).
-- plain carry (`state: float`, C2): init is the carry before the first level,
-  not written (today's semantics).
-- tuple carry mixes both (A2); non-output slots never materialized.
-- `fold=True`: nothing written, final carry returned K-less (B2, B3).
-
-#### Init and the level count `m`
-
-The init is checked against `m`, never used to deduce it:
-
-1. `m` comes from `KView[T, m]`; a missing count means `m = 1`.
-2. The init supplies exactly `m` levels per slot, else a type error: scalar or
-   K-less field (broadcast) -> 1; tuple of `m`; K-slice of static length `m`
-   (see "Slicing fields at K levels").
-3. A slice with runtime bounds (`x[K(k0):K(k0 + 2)]`) has no static length and
-   is rejected; a tuple of single levels is written instead:
-
-   ```python
-   init=(x[K(k0)], x[K(k0 + 1)])                # m = 2
-   init=tuple(x[K(k0 + i)] for i in range(10))  # larger m: comprehension, unrolled at compile time
-   ```
-
-#### Declaring the history depth `m`
-
-#### Option 1: Type parameter `KView[T, m]`:
-
-```python
-@scan_operator(init=(x[K(0):K(2)], y[K(0):K(2)]))
-def recurrence(state: tuple[KView[float, 2], KView[float, 2]], x: KView[float], y: KView[float]):
-    u, v = state
-    return x - 0.5 * u[-1] * v[-1], y + u[-2] * v[-1]
-```
-
-- Advantages:
-  - the count sits next to the `u[-2]` reads it permits
-  - the init is checked against it (`m` levels)
-  - different depth per tuple slot is expressible
-- Disadvantages:
-  - a type with a value parameter
-  - the carry annotation differs from the input annotation
-
-#### Option 2: Decorator argument `history=m` (havogt §4.6):
-
-```python
-@scan_operator(history=2, init=(x[K(0):K(2)], y[K(0):K(2)]))
-def recurrence(state: tuple[KView[float], KView[float]], x: KView[float], y: KView[float]):
-    u, v = state
-    return x - 0.5 * u[-1] * v[-1], y + u[-2] * v[-1]
-```
-
-- Advantages:
-  - the count sits next to `range` and `forward`
-  - carry and input annotations look the same
-- Disadvantages:
-  - one depth for the whole carry
-  - the reads the body may do are not visible in the signature
-
-#### Option 3: Explicit tuple carry (today's delay line):
-
-```python
-@scan_operator(init=(0.0, 0.0, 0.0, 0.0))
-def recurrence(state: tuple[float, float, float, float], x: float, y: float):
-    u_km1, u_km2, v_km1, _ = state
-    u = x - 0.5 * u_km1 * v_km1
-    v = y + u_km2 * v_km1
-    return u, u_km1, v, v_km1  # shift by hand; first two levels need a level check (left out)
-```
-
-- Advantages:
-  - no new feature
-- Disadvantages:
-  - the shift is user code
-  - the delay slots are emitted or discarded (`discarded carry`)
-  - inclusive init, so the first `m` levels need an `if` on the index
-
-Options 1 and 2 have the same semantics and both desugar to Option 3.
-
-#### Carried values that are not outputs
-
-Examples where a value must be carried that is not a previous output level,
-i.e. not covered by the `KView` carry (see "Should we split out and carry?"):
-
-```python
-# A2 latch: the flag is state, never an output ([icon4py/muphys/2])
-@scan_operator(init=(0.0, False))
-def activated(state: tuple[float, bool], x: float, mask: bool) -> tuple[float, bool]:
-    out_km1, active = state
-    active = active or mask
-    return (out_km1 + x if active else out_km1), active
-
-
-# a per-level value needed at the next level, too expensive to recompute and not an output
-# (ICON graupel: the fall speed `zvzr` computed at level k for level k+1, gscp_graupel.f90:1406)
-@scan_operator(init=(0.0, 0.0))
-def with_cached(state: tuple[float, float], x: float) -> tuple[float, float]:
-    out_km1, v_km1 = state
-    v = expensive(x)  # placeholder for the costly per-level expression
-    return out_km1 + v_km1 * x, v
-```
-
-Further cases: the muphys `_precip_and_t` carry, fluxes and fall speeds per
-species next to the outputs [icon4py/muphys/1]; B2–B4 folds, where the whole
-carry is non-output (`(best, k_best)`). The level counter is covered by the
-index builtin. See also the Fortran forms in
-[[personal/tehrengruber/scan-design/scan-discussion|scan discussion]], 30 Oct,
-TODO 2.
-
-#### What each variant needs
-
-F = frontend syntax, T = type system, D = domain/extent analysis, L = lowering.
-
-| Option               | Needs                                                                                                                                                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 `KView[T, m]`      | F: `KView[T, m]` annotation with an integer parameter, `out[-k]` subscripts. T: `KView[T, m]`, `m` static, direction-dependent offsets, `m`-level init forms. D: init written as the first `m` levels. L: `m`-tuple desugar, flush k-caches, non-output slots not materialized. |
-| 2 `history=m`        | F: decorator keyword. T, D, L: as Option 1, with one `m` for the whole carry.                                                                                                                                                          |
-| 3 tuple carry        | nothing (today).                                                                                                                                                                                                                      |
-
-`fold=True` and `exit_condition` (early exit, B3) are independent of the
-history declaration and apply to plain carries too.
-
-### Should we split out and carry?
-
-#### Option 1: Today's tuple carry, every slot emitted
-
-```python
-@scan_operator(init=(0.0, 0.0))
-def _fall(state: tuple[float, float], q: float, sink: float, dt: float) -> tuple[float, float]:
-    _, qn_above = state
-    qn = (q + sink * qn_above) / (1.0 + sink)
-    return (qn - q) / dt, qn
-
-tend, _ = _fall(q, sink, dt)  # the wrapper discards the carry-only slot
-```
-
-- Advantages:
-  - nothing new
-- Disadvantages:
-  - non-output slots are materialized or sliced away (`discarded carry`,
-    `pass-through carry`, `last-level slice`); the discard is wrapper
-    boilerplate (`_icon_graupel_scan` unpacks a 28-tuple to keep 11)
-  - "not materialized" can only be inferred from the wrapper discarding
-    slots, which requires the scan and its consumer to be visible together
-    (within one field operator today)
-
-#### Option 2: By type (current draft)
-
-`KView[T, m]` slots are outputs, and their last `m` levels are the carry;
-plain slots are carry-only. A2: `state: tuple[KView[float], bool]`.
-
-- Advantages:
-  - no extra syntax: the annotation already separates the two
-  - each slot gets the right init: exclusive for output slots, inclusive for
-    carry-only slots
-- Disadvantages:
-  - an output slot that is never read back still needs a `KView`
-  - the output type is derived from the carry type, not visible in the
-    signature
-
-#### Option 3: JAX style, `(carry, out)` return
+#### Option 3 (chosen): JAX style, `(carry, out)` return
 
 Exactly `jax.lax.scan` (`jax/_src/lax/control_flow/loops.py`):
 
@@ -1743,12 +1662,12 @@ Exactly `jax.lax.scan` (`jax/_src/lax/control_flow/loops.py`):
   back without the `last-level slice` workaround.
 
 ```python
-@scan_operator(init=0.0)
+@field_operator
 def fall(qn_above: float, q: float, sink: float, dt: float) -> tuple[float, float]:
     qn = (q + sink * qn_above) / (1.0 + sink)
     return qn, (qn - q) / dt  # (carry, out)
 
-qn_final, tend = fall(q, sink, dt)  # final carry, stacked per-level outputs
+qn_final, tend = scan(fall, init=0.0, split_carry=True)(q, sink, dt)  # final carry, stacked per-level outputs
 ```
 
 - Advantages:
@@ -1762,54 +1681,85 @@ qn_final, tend = fall(q, sink, dt)  # final carry, stacked per-level outputs
   - an output that is read back (every A1 recurrence) is returned twice, or
     the carry holds a `KView` of it again: two mechanisms for one thing
   - every scan pays the pair syntax, including the common case carry == out
-    (today's bodies would all become `return x, x`); avoided by the opt-in in
-    the decision
+    (today's passes would all become `return x, x`); avoided by the opt-in
+
+#### Option 1: Today's tuple carry, every slot emitted
+
+> [!note]- Not chosen: Option 1, today's tuple carry
+>
+> ```python
+> @scan_operator(init=(0.0, 0.0))
+> def _fall(state: tuple[float, float], q: float, sink: float, dt: float) -> tuple[float, float]:
+>     _, qn_above = state
+>     qn = (q + sink * qn_above) / (1.0 + sink)
+>     return (qn - q) / dt, qn
+>
+> tend, _ = _fall(q, sink, dt)  # the wrapper discards the carry-only slot
+> ```
+>
+> - Advantages:
+>   - nothing new
+> - Disadvantages:
+>   - non-output slots are materialized or sliced away (`discarded carry`,
+>     `pass-through carry`, `last-level slice`); the discard is wrapper
+>     boilerplate (`_icon_graupel_scan` unpacks a 28-tuple to keep 11)
+>   - "not materialized" can only be inferred from the wrapper discarding
+>     slots, which requires the scan and its consumer to be visible together
+>     (within one field operator today)
+
+#### Option 2: By type (current draft)
+
+> [!note]- Not chosen: Option 2, by type
+>
+> `KView[T, m]` slots are outputs, and their last `m` levels are the carry;
+> plain slots are carry-only. A2: `state: tuple[KView[float], bool]`.
+>
+> - Advantages:
+>   - no extra syntax: the annotation already separates the two
+>   - each slot gets the right init: exclusive for output slots, inclusive for
+>     carry-only slots
+> - Disadvantages:
+>   - an output slot that is never read back still needs a `KView`
+>   - the output type is derived from the carry type, not visible in the
+>     signature
 
 #### Option 4: `project=` — a lambda filters the carry
 
-The body keeps today's shape (one tuple, fully carried); a projection given on
-the decorator picks what leaves the scan, per level:
-
-```python
-@scan_operator(init=(0.0, 0.0), project=lambda tend, qn: tend)
-def fall(state: tuple[float, float], q: float, sink: float, dt: float) -> tuple[float, float]:
-    _, qn_above = state
-    qn = (q + sink * qn_above) / (1.0 + sink)
-    return (qn - q) / dt, qn
-
-tend = fall(q, sink, dt)  # only project(*carry) comes back
-```
-
-- Advantages:
-  - the common case is untouched: no `project` means identity, today's
-    semantics
-  - the discard moves from every call site into the one definition, and the
-    lambda's parameter names label the slots of an otherwise positional carry
-- Disadvantages:
-  - the projection must stay a pure slot selection for "non-output slots not
-    materialized" to be checkable (a general lambda smuggles in a
-    post-processing stage)
-  - the call result's type comes from the lambda, not from the body's return
-    annotation
+> [!note]- Not chosen: Option 4, project lambda
+>
+> The pass keeps today's shape (one tuple, fully carried); a projection given on
+> the decorator picks what leaves the scan, per level:
+>
+> ```python
+> @scan_operator(init=(0.0, 0.0), project=lambda tend, qn: tend)
+> def fall(state: tuple[float, float], q: float, sink: float, dt: float) -> tuple[float, float]:
+>     _, qn_above = state
+>     qn = (q + sink * qn_above) / (1.0 + sink)
+>     return (qn - q) / dt, qn
+>
+> tend = fall(q, sink, dt)  # only project(*carry) comes back
+> ```
+>
+> - Advantages:
+>   - the common case is untouched: no `project` means identity, today's
+>     semantics
+>   - the discard moves from every call site into the one definition, and the
+>     lambda's parameter names label the slots of an otherwise positional carry
+> - Disadvantages:
+>   - the projection must stay a pure slot selection for "non-output slots not
+>     materialized" to be checkable (a general lambda smuggles in a
+>     post-processing stage)
+>   - the call result's type comes from the lambda, not from the pass's return
+>     annotation
 
 #### What each variant needs
 
-F = frontend syntax, T = type system, L = lowering.
-
-| Option           | Needs                                                                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 tuple carry    | nothing (today).                                                                                                                                              |
-| 2 by type        | T: output type = the carry's `KView` slots; per-slot init form. L: carry-only slots stay in registers or k-caches, never materialized; output slots flushed.  |
-| 3 `(carry, out)` | F: pair return, a plain tuple; `split_carry=True` at the call. T: return type is the pair `(c, b)`; the call's type is `(c, stacked b)`. L: as Option 2.                                     |
-| 4 `project=`     | F: decorator keyword taking a slot-selection lambda. T: output type = the projected slots. L: as Option 2.                                                   |
-
-**Decision:** Option 3. Let's take the jax scan. It is compatible and easy. Might add a little boilerplate (we should investigate this), but this could be solved when needed.
-
-**Refinement (11 Dec):** the pair return is opt-in, `scan(..., split_carry=True)`.
-The default, `split_carry=False`, keeps today's single return (carry == out).
-With `split_carry=True` the scan is `jax.lax.scan`: the pass returns
-`(carry, out)` and the call returns `(final carry, stacked outputs)`.
-The examples in this document use this form (A3).
+| Option | F | T | L |
+| --- | --- | --- | --- |
+| 1 tuple carry | nothing (today) | – | – |
+| 2 by type | – | output type = the carry's `KView` slots; per-slot init form | carry-only slots stay in registers or k-caches, never materialized; output slots flushed |
+| 3 `(carry, out)` | pair return, a plain tuple; `split_carry=True` at the call | return type is the pair `(c, b)`; the call's type is `(c, stacked b)` | as Option 2 |
+| 4 `project=` | decorator keyword taking a slot-selection lambda | output type = the projected slots | as Option 2 |
 
 Open, from the discussion of 11 Dec:
 
@@ -1839,7 +1789,6 @@ result, _ = _fall(...)
 def wrapper(*args):
     actual_scan_pass(*args), ()
     
-
 def _fall(state: float, q: float, sink: float, dt: float) -> tuple[float, float]:
     qn_above = state
     qn = (q + sink * qn_above) / (1.0 + sink)
@@ -1853,6 +1802,8 @@ scan2()
 
 ### Reductions
 
+**Decision:** We take the jax reduce. sum etc. we can decide based on the availability of generics. Reinvestigate neighbor sum, it should have the same syntax.
+
 #### `reduce` and `fold` (B1–B4)
 
 B1–B4 return one value per column and nothing per level. Three ways to write
@@ -1860,29 +1811,28 @@ them:
 
 - `gtx.sum`, `gtx.max` over `K` for fixed-op reductions (B1): no scan.
 - `reduce` with an associative `binop` over a field or a tuple of fields (see
-  "Frontend") for the rest. B2 (argmin) reduces the pair `(x, index(K))` and
+  "Frontend") for the rest. B2 (argmin) reduces the pair `(x, index(KDim))` and
   keeps the pair with the smaller value:
 
   ```python
   def smaller(a: tuple[float, K], b: tuple[float, K]) -> tuple[float, K]:
       return a if a[0] <= b[0] else b
 
-  best, k_best = reduce(smaller, (x, index(K)), range=(K, 0, nlev))
+  best, k_best = reduce(smaller, (x, index(KDim)), range=(KDim, 0, grid_info.nz))
   ```
 
   B3 (first hit) reduces `(p, h)` and keeps the first pair whose `p` is set,
   without the early exit; B4 (masked depth) is a sum of
-  `where(index(K) < depth, w, 0.0)`.
-- `fold=True` on a scan body, the earlier form, still shown in Option 1 of
-  "Accessing index inside the operator": B2 (argmin, the index in the carry), B3 (first hit, the
+  `where(index(KDim) < depth, w, 0.0)`.
+- `fold=True` on a scan pass, shown in Option 1 of "Index access": B2 (argmin, the index in the carry), B3 (first hit, the
   index is the result; `exit_condition` for early exit), B4 (masked depth, a
   count in the carry). The carry is plain (inclusive, init = identity) and its
   final value is returned K-less. This is `functools.reduce`, or
   `jax.lax.scan` with the per-level output dropped. In the Option 4 style it
-  is a second builtin, `fold(pass, init=...)(x)`. It is not needed any more:
-  a reduction that is not associative is a `split_carry=True` scan whose final
-  carry is the result (see "Should we split out and carry?"). No such example
-  is confirmed yet.
+  is a second builtin, `fold(scan_pass, init=...)(x)`. It stays next to `reduce`,
+  for an operation that is not associative and for an early exit:
+  `exit_condition=True` (B3) makes the first element the pass returns a flag,
+  and the scan stops at the first level where it is true.
 
 #### Frontend
 
@@ -1893,7 +1843,7 @@ reduce(binop, field_or_tuple, range) -> FieldOf1DLess | NestedTuple[FieldOf1DLes
 - Vertical: always requires a range specification, otherwise we would need
   forward domain propagation, and even then it is bad design to keep the range
   undefined. The range is an argument, not a slice, in the form of the scan:
-  `range=(K, start, stop)`.
+  `range=(KDim, start, stop)`.
 - Local: the opposite. In the majority of cases you don't care, and the max
   number of neighbors is a detail of a concrete mesh that the discretization
   rarely cares about. A `range` feels strange there: we would skip
@@ -1916,7 +1866,6 @@ reduce(op, axis)(field1, field2) <-> reduce(op, axis)(as_fieldop(make_tuple(fiel
 #### Open questions
 
 Do we need to discuss data dims?
-Open questions:
 - Do we need to be able to specify the range in the dimension we reduce over? If so we need to decide on a syntax? Slicing like in numpy or passing a range argument?
 - Reducing over everything would need forward domain analysis. In a first step we can just use explicit ranges. Let's look at what patterns we actually have.
 - What operations are allowed in the reduce?
@@ -1927,7 +1876,199 @@ Open questions:
   Reducing over multiple dimensions requires associativity. It doesn't make sense to have order in multiple dimensions.
 - Proposal: Let's discuss vertical, horizontal, local, figure out frontend and gtir, set a boundary in the implementation on what we want first. Start discussion on vertical dim.
 
-**Decision:** We take the jax reduce. sum etc. we can decide based on the availability of generics. Reinvestigate neighbor sum, it should have the same syntax.
+### `KView` inputs
+
+Status: proposed, not decided.
+
+#### What depends on the decision (inputs and carry)
+
+| Decision | Depends on `KView`? | How |
+| --- | --- | --- |
+| Call form | partly | the form stands; a decorator for the pass is only needed for `KView` parameters |
+| Range | no | |
+| Inclusive vs. exclusive | yes | the proposed selector is the carry annotation; without it a keyword or a second builtin |
+| Slicing fields at K levels | partly | `x[K(0)]` is needed anyway; range slices only for `KView[T, m]`, `m > 1` |
+| Boundary conditions | through the selector | the init form needs the exclusive scan, not `KView`: a plain carry does for one level of history |
+| Index access | no | |
+| Carry and output | interacts | with `(carry, out)` the carry is explicit, so a `KView` carry is a second mechanism |
+| Reductions | one link | the window `x[0:m]` (D1) must share its syntax with neighbour reductions |
+
+To take into account:
+
+- Inputs and carry can be decided separately. Inputs are mostly frontend
+  work: a GTIR scan pass already receives iterators, the lowering only derefs
+  them. The carry (`m > 1`) and the exclusive init need new lowering and types.
+- 12 of the 25 patterns rely on `KView` (classification table).
+- Without `KView` inputs, `pre-shift` stays; its cost has not been measured.
+- In gt4py, `index`, the runtime init, `split_carry` and `KView` inputs all
+  change `_lower_scan`: the order of merging matters.
+- Half offsets (A1.2) are blocked on staggering either way.
+
+#### Syntax
+
+```python
+def some_pass(out: KView[float], x: KView[float], c: float, mask: KView[bool]) -> float:
+    x[0]       # current level
+    x[-1]      # previous level
+    x[1]       # lookahead
+    x[0:m]     # levels k .. k+m-1 as a local dimension, to be reduced (D1)
+    x[-1/2]    # staggered neighbour (A1.2)
+    c          # plain annotation: current level only, read bare; also K-less inputs
+```
+
+#### What it needs
+
+| Variant | F | T | D | L |
+| --- | --- | --- | --- | --- |
+| `KView` inputs | `KView[T]` annotation, literal-offset subscripts (`x[-1]`, `x[1]`), slices (`x[0:m]`) | `KView[T]`, static-offset `__getitem__`, an input annotated `T` is read bare at the current level, K-less inputs likewise, window slices over a local dimension | per-input extents, guard-refined, checked against the range (no implicit shrinking) | k-caches (GTFN), pre-shifted leaves (JAX), shifted views (embedded); half offsets blocked on staggering |
+
+### `KView` carry
+
+Status: proposed, not decided.
+
+```python
+def some_pass(carry: KView[float, m], ...) -> float  # carry[-1..-m] forward, carry[1..m] backward; carry[0] unreadable
+```
+
+- `KView[T, m]`: the pass may read the last `m` written levels (`carry[-1]` is
+  the value returned one level ago, the return value is the implicit
+  `carry[0]`).
+- the init is *written* as the first `m` levels of the range; the pass runs on
+  the rest (composition.2/4, A1.1).
+- plain carry (`state: float`, C2): init is the carry before the first level,
+  not written (today's semantics).
+- tuple carry mixes both (A2); non-output slots never materialized.
+- `fold=True`: nothing written, final carry returned K-less (B2, B3).
+
+Open: what a `KView` carry means for the first level.
+
+- (a) It always makes the scan exclusive: the init is written, and the pass
+  starts after it.
+- (b) It is exclusive only if an init is given. Without one the pass runs on
+  every level and guards its reads of `out[-1]`.
+
+The if-condition examples (a `level == K(0)` branch, "init never read") assume
+(b); "Inclusive vs. exclusive" states (a).
+
+#### Init and the level count `m`
+
+Proposed rules: the init is checked against `m`, never used to deduce it.
+
+1. `m` comes from `KView[T, m]`; a missing count means `m = 1`.
+2. The init supplies exactly `m` levels per slot, else a type error: scalar or
+   K-less field (broadcast) -> 1; tuple of `m`; K-slice of static length `m`
+   (see "Slicing fields at K levels").
+3. A slice with runtime bounds (`x[K(k0):K(k0 + 2)]`) has no static length and
+   is rejected; a tuple of single levels is written instead:
+
+   ```python
+   init=(x[K(k0)], x[K(k0 + 1)])                # m = 2
+   init=tuple(x[K(k0 + i)] for i in range(10))  # larger m: comprehension, unrolled at compile time
+   ```
+
+#### Option 1: Type parameter `KView[T, m]`:
+
+```python
+@scan_pass
+def recurrence(state: tuple[KView[float, 2], KView[float, 2]], x: float, y: float):
+    u, v = state
+    return x - 0.5 * u[-1] * v[-1], y + u[-2] * v[-1]
+
+scan(recurrence, init=(x[K(0):K(2)], y[K(0):K(2)]))(x, y)
+```
+
+- Advantages:
+  - the count sits next to the `u[-2]` reads it permits
+  - the init is checked against it (`m` levels)
+  - different depth per tuple slot is expressible
+- Disadvantages:
+  - a type with a value parameter
+  - the carry annotation differs from the input annotation
+
+#### Option 2: Scan argument `history=m` (havogt §4.6, there a decorator argument):
+
+```python
+@scan_pass
+def recurrence(state: tuple[KView[float], KView[float]], x: float, y: float):
+    u, v = state
+    return x - 0.5 * u[-1] * v[-1], y + u[-2] * v[-1]
+
+scan(recurrence, history=2, init=(x[K(0):K(2)], y[K(0):K(2)]))(x, y)
+```
+
+- Advantages:
+  - the count sits next to `range` and `forward`
+  - carry and input annotations look the same
+- Disadvantages:
+  - one depth for the whole carry
+  - the reads the pass may do are not visible in the signature
+
+#### Option 3: Explicit tuple carry (today's delay line):
+
+```python
+@scan_operator(init=(0.0, 0.0, 0.0, 0.0))
+def recurrence(state: tuple[float, float, float, float], x: float, y: float):
+    u_km1, u_km2, v_km1, _ = state
+    u = x - 0.5 * u_km1 * v_km1
+    v = y + u_km2 * v_km1
+    return u, u_km1, v, v_km1  # shift by hand; first two levels need a level check (left out)
+```
+
+- Advantages:
+  - no new feature
+- Disadvantages:
+  - the shift is user code
+  - the delay slots are emitted or discarded (`discarded carry`)
+  - inclusive init, so the first `m` levels need an `if` on the index
+
+Options 1 and 2 have the same semantics and both desugar to Option 3.
+
+#### Carried values that are not outputs
+
+Examples where a value must be carried that is not a previous output level,
+i.e. not covered by the `KView` carry (see "Carry and output"):
+
+```python
+# A2 latch: the flag is state, never an output ([icon4py/muphys/2])
+@field_operator
+def activated(carry: tuple[bool, float], x: float, mask: bool):
+    active, out_km1 = carry
+    active = active or mask
+    out = out_km1 + x if active else out_km1
+    return (active, out), out  # (carry, out)
+
+_, out = scan(activated, init=(False, 0.0), split_carry=True)(x, mask)
+
+
+# a per-level value needed at the next level, too expensive to recompute and not an output
+# (ICON graupel: the fall speed `zvzr` computed at level k for level k+1, gscp_graupel.f90:1406)
+@field_operator
+def with_cached(carry: tuple[float, float], x: float):
+    v_km1, out_km1 = carry
+    v = expensive(x)  # placeholder for the costly per-level expression
+    out = out_km1 + v_km1 * x
+    return (v, out), out  # (carry, out)
+
+_, out = scan(with_cached, init=(0.0, 0.0), split_carry=True)(x)
+```
+
+Further cases: the muphys `_precip_and_t` carry, fluxes and fall speeds per
+species next to the outputs [icon4py/muphys/1]; B2–B4 folds, where the whole
+carry is non-output (`(best, k_best)`). The level counter is covered by the
+index builtin. See also the Fortran forms in
+[[personal/tehrengruber/scan-design/scan-discussion|scan discussion]], 30 Oct,
+TODO 2.
+
+#### What each variant needs
+
+| Option | F | T | D | L |
+| --- | --- | --- | --- | --- |
+| 1 `KView[T, m]` | `KView[T, m]` annotation with an integer parameter, `out[-k]` subscripts | `KView[T, m]`, `m` static, direction-dependent offsets, `m`-level init forms | init written as the first `m` levels | `m`-tuple desugar, flush k-caches, non-output slots not materialized |
+| 2 `history=m` | scan keyword | as Option 1, with one `m` for the whole carry | as Option 1 | as Option 1 |
+| 3 tuple carry | nothing (today) | – | – | – |
+
+`fold=True` and `exit_condition` (early exit, B3) are independent of the
+history declaration and apply to plain carries too.
 
 [icon4py/muphys/1]: https://github.com/C2SM/icon4py/blob/515763c3e42776c35a7751ce7173c412392dbec4/model/atmosphere/subgrid_scale_physics/muphys/src/icon4py/model/atmosphere/subgrid_scale_physics/muphys/implementations/graupel.py#L175
 [icon4py/muphys/2]: https://github.com/C2SM/icon4py/blob/515763c3e42776c35a7751ce7173c412392dbec4/model/atmosphere/subgrid_scale_physics/muphys/src/icon4py/model/atmosphere/subgrid_scale_physics/muphys/implementations/graupel.py#L64
