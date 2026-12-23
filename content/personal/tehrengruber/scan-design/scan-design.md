@@ -4,8 +4,14 @@ author: sf-n, tehrengruber
 tags:
   - scan
   - vertical
-  - frontend
+  - reduction
+  - boundary-conditions
+  - windows
   - fusion
+  - frontend
+  - patterns
+  - tridiagonal
+  - sedimentation
   - migration
   - workarounds
 created: 2026-10-20
@@ -38,7 +44,8 @@ temporarily: Doesn't need to be solved right away.
 ok: We can use the workaround for now and let users use it. 
 
 Workaround / blocker labels (each is a row of the
-[workarounds table](#cross-cutting-workarounds)):
+[[personal/tehrengruber/scan-design/scan-discussion#cross-cutting-workarounds|workarounds table]])
+are the headings below.
 
 Shared preamble (`Column`/`Mask` as in
 [[personal/tehrengruber/scan-design/scan-patterns|the catalog]]):
@@ -497,31 +504,33 @@ inclusive(seed, w)
 
 ```python
 # example A1.4
-def neighbour_inputs(y: Column) -> Column:
-    out = np.zeros_like(y)
-    for k in range(1, y.size - 1):  # the lookahead shrinks the output range by one level
-        out[k] = 0.5 * out[k-1] + y[k + 1]
+def neighbour_inputs(x: Column, y: Column) -> Column:
+    out = np.zeros_like(x)
+    for k in range(1, x.size - 1):  # the lookahead shrinks the output range by one level
+        out[k] = 0.5 * out[k - 1] + x[k - 1] - y[k + 1]
     return out
 
+@scan_pass
+def _neighbour_inputs(out: KView[float], x: KView[float], y: KView[float], grid_info: GridInfo):
+    level = index(K)
+    if level == K(0) or level == K(grid_info.nz - 1):
+        return 0.0
+    else:
+        return 0.5 * out[-1] + x[-1] - y[1]
+
 @field_operator
-def neighbour_inputs(...)
-	@scan_operator
-	def scan(out: KView[float], x: KView[float], y: KView[float]):
-	    level = index(K)
-	    if level==K(0) or level==K(mesh.num_levels-1):
-	      return 0
-		else:
-		  return 0.5 * out[-1] + x[-1] - y[1]
-    
-    return scan(x, y, range=domain) # TODO: complete domain
-    
+def neighbour_inputs(x: Field, y: Field, grid_info: GridInfo) -> Field:
+    k_range = (K, x.domain[K].start, x.domain[K].stop)
+    return scan(_neighbour_inputs, range=k_range, init=0.0)(x, y, grid_info)  # init never read
+
+@scan_pass
+def _neighbour_inputs(out: KView[float], x: KView[float], y: KView[float]):
+    return 0.5 * out[-1] + x[-1] - y[1]
+
 @field_operator
-def neighbour_inputs(...)
-	@scan_operator(init=0.0, end=0.0)
-	def scan(out: KView[float], x: KView[float], y: KView[float]):
-		return 0.5 * out[-1] + x[-1] - y[1]
-    
-    return scan(x, y, range=domain) # TODO: complete domain
+def neighbour_inputs(x: Field, y: Field) -> Field:
+    k_range = (K, x.domain[K].start, x.domain[K].stop)
+    return scan(_neighbour_inputs, range=k_range, init=0.0, end=0.0)(x, y)  # first and last level from init and end
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#a2|A2]]
@@ -584,7 +593,7 @@ def _fall(qn_above, q, sink, dt):
     qn = (q + sink * qn_above) / (1.0 + sink)
     return qn, (qn - q) / dt
 
-_, tend = scan(_fall, range=(KDim, 0, nlev), forward=True, init=0.0)(q, sink, dt)
+_, tend = scan(_fall, range=(KDim, 0, nlev), forward=True, init=0.0, split_carry=True)(q, sink, dt)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#b1|B1]]
@@ -609,19 +618,13 @@ def argmin_gather(x: Column, z: Column, q: Column) -> Column:
     # the index as a region bound, the gathered value as a per-level threshold
     return np.where(np.arange(x.size) < k_best, np.minimum(q, z[k_best]), q)
     
-@scan_operator(fold=True, init=(x[0], K(0)))
-def argmin_gather_selection(state, x: KView[float], y: KView[float]):
-	level = index(K)
-	best, k_best = state
-	if x[0] < best:
-		return x[0], level
-	else:
-		return best, k_best
-			
+def smaller(a: tuple[float, K], b: tuple[float, K]) -> tuple[float, K]:
+    return a if a[0] <= b[0] else b  # on a tie the earlier level wins
+
 @field_operator
-def argmin_gather(x: Field, y: Field) -> float, Field:
-	best, k_best = argmin_gather_selection(x, y)
-	return concat_where(x.domain[K] < k_best, minimum(q, z[k_best]), q)
+def argmin_gather(x: Field, z: Field, q: Field) -> Field:
+    best, k_best = reduce(smaller, (x, index(K)), range=(K, x.domain[K].start, x.domain[K].stop))
+    return concat_where(x.domain[K] < k_best, minimum(q, z[k_best]), q)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#b3|B3]]
@@ -639,6 +642,15 @@ def scan(_: tuple[bool, float], h: KView[float], p: KView[float], fill: float):
 	if p[0]:
 		return True, h
 	return False, fill
+
+# as a reduction: no early exit, every level is visited
+def first(a: tuple[bool, float], b: tuple[bool, float]) -> tuple[bool, float]:
+    return a if a[0] else b
+
+@field_operator
+def first_hit(h: Field, p: Field, fill: float) -> Field:
+    hit, value = reduce(first, (p, h), range=(K, h.domain[K].start, h.domain[K].stop))
+    return where(hit, value, fill)
 ```
 
 #### [[personal/tehrengruber/scan-design/scan-patterns#b4|B4]]
@@ -673,19 +685,23 @@ def regions(out: KView[float], x: KView[float], grid_info: GridInfo):
     level = index(K)
     if level < K(2):
         return x[0]
-    elif K(grid_info.nz - 2) <= level:
+    elif level == K(grid_info.nz - 2):
         return out[-1] - x[0]
+    elif level == K(grid_info.nz - 1):
+        return out[-1] + x[0]
     else:
         return 0.5 * out[-1] + x[0]
         
 @scan_pass
-def _regions(out: KView[float], x: KView[float], grid_info: GridInfo):
+def _regions(out: KView[float, 2], x: KView[float]):
     return 0.5 * out[-1] + x[0]
 
-@field_operator()
-def regions(...)
-    out = scan(_regions, range=(K, x.domain[K].start, x.domain[K].stop - 2), init=x[K(0):K(2)])(x, grid_info)
-    out = concat_where(K < (grid_info.nz - 2), out, out[K-1] - x)
+@field_operator
+def regions(x: Field, grid_info: GridInfo) -> Field:
+    interior = scan(_regions, range=(K, x.domain[K].start, x.domain[K].stop - 2), init=x[K(0):K(2)])(x)
+    second_last = interior(Koff[-1]) - x  # read on the second to last level
+    last = second_last(Koff[-1]) + x  # read on the last level
+    return concat_where(K < (grid_info.nz - 2), interior, concat_where(K < (grid_info.nz - 1), second_last, last))
 ```
 #### [[personal/tehrengruber/scan-design/scan-patterns#c2|C2]]
 
@@ -721,13 +737,15 @@ def start_at(x: Column, k_start: int, seed: float) -> Column:
 @scan_pass
 def start_at(out: KView[float], k_start: K, x: KView[float], seed: float):
     level = index(K)
-    if level == k_start:
+    if level < k_start:
+        return 0.0
+    elif level == k_start:
         return seed
     else:
         return 0.5 * out[-1] + x[0]
 
-# k_start is per-column data: the output domain itself is data-dependent
-scan(start_at, range=(K, k_start, x.domain[K].stop), init=0.0)(k_start, x, seed)
+# k_start is per-column data, so it is tested in the body: a range is the same for all columns
+scan(start_at, range=(K, x.domain[K].start, x.domain[K].stop), init=0.0)(k_start, x, seed)
 
 @scan_pass
 def start_at(out: KView[float], x: KView[float]):
@@ -1416,34 +1434,40 @@ def argmin(x: Column) -> int:
 
 #### Option 1: `index_var` parameter:
 
-```python
-@scan_operator(fold=True, index_var="level", init=(np.inf, K(0)))
-def argmin(state: tuple[float, K], level: K, x: KView[float]) -> tuple[float, K]:
-    best, k_best = state
-    if x[0] < best:
-        return x[0], level
-    return best, k_best
-```
-
-- Advantages:
-  - the level is a typed parameter, visible in the signature
-  - no new builtin
-- Disadvantages:
-  - the parameter is not passed at the call, so signature and call differ
-  - a string in the decorator names the parameter, with no static link
-  - only available in scan bodies
+> [!note]- Not chosen: details
+>
+> ```python
+> @scan_operator(fold=True, index_var="level", init=(np.inf, K(0)))
+> def argmin(state: tuple[float, K], level: K, x: KView[float]) -> tuple[float, K]:
+>     best, k_best = state
+>     if x[0] < best:
+>         return x[0], level
+>     return best, k_best
+> ```
+>
+> - Advantages:
+>   - the level is a typed parameter, visible in the signature
+>   - no new builtin
+> - Disadvantages:
+>   - the parameter is not passed at the call, so signature and call differ
+>   - a string in the decorator names the parameter, with no static link
+>   - only available in scan bodies: not in `reduce`, which has no body
+>     parameter to bind, so this example stays in the earlier `fold=True` form
 
 #### Option 2: `index` builtin:
 
 ```python
-@scan_operator(fold=True, init=(np.inf, K(0)))
-def argmin(state: tuple[float, K], x: KView[float]) -> tuple[float, K]:
-    best, k_best = state
-    level = index(K)  # GTIR already has `index(dim)` (used by the concat_where transformation)
-    if x[0] < best:
-        return x[0], level
-    return best, k_best
+def smaller(a: tuple[float, K], b: tuple[float, K]) -> tuple[float, K]:
+    return a if a[0] <= b[0] else b
+
+@field_operator
+def argmin(x: Field) -> Field:
+    # GTIR already has `index(dim)` (used by the concat_where transformation)
+    _, k_best = reduce(smaller, (x, index(K)), range=(K, x.domain[K].start, x.domain[K].stop))
+    return k_best
 ```
+
+Inside a scan body it is read the same way: `level = index(K)`.
 
 - Advantages:
   - signature and call match
@@ -1461,7 +1485,7 @@ Both options need the same index type `K`:
 
 - literals: `K(0)` (BCs, B2)
 - comparison: `level == K(0)`, `level < K(2)` (A1.1)
-- `±const` arithmetic: `K(grid_info.nz - 2) <= level` (C1)
+- `±const` arithmetic: `level == K(grid_info.nz - 2)` (C1)
 - last level: `K(grid_info.nz - 1)`, or `K.stop - 1` relative to the scan range
 - from an `int32` field: `level == k_start`, `k_start` per column (C3)
 - as carry and output type: `(best, k_best)` (B2)
@@ -1493,21 +1517,30 @@ the index access.
 
 ### Define scan output domain
 
-`range=` at the call, else the full K range of the K-bearing inputs (never
-inferred backward from the consumer).
-
 ```python
-scan(pass, range=(K, k_start, k_end), init=0.0)(w)  # k_start, k_end: absolute integer levels
+scan(pass, range=(K, k_start, k_end), init=0.0)(w)
 ```
 
-`range=` is a tuple `(K, start, stop)`, half-open, which also names the scan
-dimension and so replaces `axis=`. The bounds are scalar `int32` values and
-may be runtime values (so `grid_info.nz - 1` works). This is the form of the
-open PRs [gt4py#3067][gt4py/scan/3] and [gt4py#3129][gt4py/scan/4]. Bounds
-relative to an input are written with its domain, as in the examples above:
-`(K, x.domain[K].start, x.domain[K].stop - 1)`, which needs access to the
-domain of a field in the frontend. Per-column bounds (a field `k_start`, C3)
-are not a range but a mask: rejected, or lowered to a guard.
+- `range=(K, start, stop)`: half-open; it names the scan dimension, so there
+  is no `axis=` (open PRs [gt4py#3067][gt4py/scan/3],
+  [gt4py#3129][gt4py/scan/4]).
+- Bounds: absolute levels, scalar `int32`, may be runtime values
+  (`grid_info.nz - 1`).
+- Bounds relative to an input: `(K, x.domain[K].start, x.domain[K].stop - 1)`.
+- `range` is required, as in the open PRs: a default taken from the inputs
+  would need forward domain inference. Examples that omit `range=` mean the
+  full vertical range of the grid, `(K, 0, nlev)`.
+- Per-column bounds (a field `k_start`, C3): not a range but a mask, lowered
+  to a guard. Without them the start is tested in the body (C3, first
+  variant).
+
+#### What it needs
+
+F = frontend syntax, T = type system, D = domain/extent analysis, L = lowering.
+
+| Variant  | Needs                                                                                                                                                                                              |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `range=` | F: `range=` keyword; access to the domain of a field for relative bounds. T: `(vertical dimension, int, int)`. D: the range is kept, not replaced by the one the consumers ask for. L: the bounds become the K range of the scan's domain. |
 
 ### kview in the inputs
 
@@ -1536,38 +1569,33 @@ F = frontend syntax, T = type system, D = domain/extent analysis, L = lowering.
 def body(carry: KView[float, m], ...) -> float  # carry[-1..-m] forward, carry[1..m] backward; carry[0] unreadable
 ```
 
-- `KView[T, m]`: `m` is the number of previously written levels the body may
-  read (`carry[-1]` is the value returned one level ago, the return value is the
-  implicit `carry[0]`) and the number of levels the init supplies. A missing
-  count means `m = 1`; it is written when more is needed (`KView[float, 2]`
-  in A1.1).
-- the `m` init levels are *written*: they are the first `m` levels of the
-  range, the body runs on the rest (composition.2/4, A1.1). Forms: scalar or
-  K-less field (broadcast), tuple of `m`, field slice of `m` levels.
+- `KView[T, m]`: the body may read the last `m` written levels (`carry[-1]` is
+  the value returned one level ago, the return value is the implicit
+  `carry[0]`).
+- the init is *written* as the first `m` levels of the range; the body runs on
+  the rest (composition.2/4, A1.1).
 - plain carry (`state: float`, C2): init is the carry before the first level,
   not written (today's semantics).
 - tuple carry mixes both (A2); non-output slots never materialized.
 - `fold=True`: nothing written, final carry returned K-less (B2, B3).
 
-The level count `m` is never deduced from the init, the init is checked
-against it:
+#### Init and the level count `m`
 
-1. `m` comes from the carry annotation `KView[T, m]`; a missing count means
-   `m = 1`.
-2. The init must supply exactly `m` levels per slot, else a type error: scalar
-   or K-less field -> 1; tuple of `m`; K-slice with literal bounds of static
-   length `m` (see "Slicing fields at K levels").
-3. A slice with runtime bounds (`x[K(k0):K(k0 + 2)]`, `k0` a scalar argument)
-   has no static length and is rejected. An init at a runtime start is written
-   as a tuple of single levels, which has a static length:
+The init is checked against `m`, never used to deduce it:
+
+1. `m` comes from `KView[T, m]`; a missing count means `m = 1`.
+2. The init supplies exactly `m` levels per slot, else a type error: scalar or
+   K-less field (broadcast) -> 1; tuple of `m`; K-slice of static length `m`
+   (see "Slicing fields at K levels").
+3. A slice with runtime bounds (`x[K(k0):K(k0 + 2)]`) has no static length and
+   is rejected; a tuple of single levels is written instead:
 
    ```python
    init=(x[K(k0)], x[K(k0 + 1)])                # m = 2
    init=tuple(x[K(k0 + i)] for i in range(10))  # larger m: comprehension, unrolled at compile time
    ```
 
-Three ways to declare the history depth `m`, shown for A1.1 (reads two
-levels back):
+#### Declaring the history depth `m`
 
 #### Option 1: Type parameter `KView[T, m]`:
 
@@ -1622,8 +1650,10 @@ def recurrence(state: tuple[float, float, float, float], x: float, y: float):
 
 Options 1 and 2 have the same semantics and both desugar to Option 3.
 
+#### Carried values that are not outputs
+
 Examples where a value must be carried that is not a previous output level,
-i.e. not covered by the `KView` carry:
+i.e. not covered by the `KView` carry (see "Should we split out and carry?"):
 
 ```python
 # A2 latch: the flag is state, never an output ([icon4py/muphys/2])
@@ -1660,9 +1690,8 @@ F = frontend syntax, T = type system, D = domain/extent analysis, L = lowering.
 | 2 `history=m`        | F: decorator keyword. T, D, L: as Option 1, with one `m` for the whole carry.                                                                                                                                                          |
 | 3 tuple carry        | nothing (today).                                                                                                                                                                                                                      |
 
-`fold=True` (nothing written, K-less result) and `exit_condition` (early exit,
-B3) are independent of the history declaration and apply to plain carries too
-(B2, B3).
+`fold=True` and `exit_condition` (early exit, B3) are independent of the
+history declaration and apply to plain carries too.
 
 ### Should we split out and carry?
 
@@ -1704,14 +1733,14 @@ plain slots are carry-only. A2: `state: tuple[KView[float], bool]`.
 
 #### Option 3: JAX style, `(carry, out)` return
 
-Exactly `jax.lax.scan` (checked in the jax sources,
-`jax/_src/lax/control_flow/loops.py`): the pass is `f: (c, a) -> (c, b)` and
-*always* returns both — a plain tuple, no extra return data structure. The
-first element is the new carry, the second the per-level output; `b` may be
-any pytree, including the empty one (`None`) when nothing is emitted per
-level, and carry == out is `return c, c`. The call returns the pair
-`(final carry, stacked outputs)`, so the final carry comes back without the
-`last-level slice` workaround.
+Exactly `jax.lax.scan` (`jax/_src/lax/control_flow/loops.py`):
+
+- the pass is `f: (c, a) -> (c, b)` and *always* returns both, as a plain
+  tuple: the new carry and the per-level output;
+- `b` may be any pytree, including `None` when nothing is emitted per level;
+  carry == out is `return c, c`;
+- the call returns `(final carry, stacked outputs)`, so the final carry comes
+  back without the `last-level slice` workaround.
 
 ```python
 @scan_operator(init=0.0)
@@ -1733,7 +1762,8 @@ qn_final, tend = fall(q, sink, dt)  # final carry, stacked per-level outputs
   - an output that is read back (every A1 recurrence) is returned twice, or
     the carry holds a `KView` of it again: two mechanisms for one thing
   - every scan pays the pair syntax, including the common case carry == out
-    (today's bodies would all become `return x, x`)
+    (today's bodies would all become `return x, x`); avoided by the opt-in in
+    the decision
 
 #### Option 4: `project=` — a lambda filters the carry
 
@@ -1761,9 +1791,39 @@ tend = fall(q, sink, dt)  # only project(*carry) comes back
     post-processing stage)
   - the call result's type comes from the lambda, not from the body's return
     annotation
-    
-    
-### From discussion 11.12.26
+
+#### What each variant needs
+
+F = frontend syntax, T = type system, L = lowering.
+
+| Option           | Needs                                                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 tuple carry    | nothing (today).                                                                                                                                              |
+| 2 by type        | T: output type = the carry's `KView` slots; per-slot init form. L: carry-only slots stay in registers or k-caches, never materialized; output slots flushed.  |
+| 3 `(carry, out)` | F: pair return, a plain tuple; `split_carry=True` at the call. T: return type is the pair `(c, b)`; the call's type is `(c, stacked b)`. L: as Option 2.                                     |
+| 4 `project=`     | F: decorator keyword taking a slot-selection lambda. T: output type = the projected slots. L: as Option 2.                                                   |
+
+**Decision:** Option 3. Let's take the jax scan. It is compatible and easy. Might add a little boilerplate (we should investigate this), but this could be solved when needed.
+
+**Refinement (11 Dec):** the pair return is opt-in, `scan(..., split_carry=True)`.
+The default, `split_carry=False`, keeps today's single return (carry == out).
+With `split_carry=True` the scan is `jax.lax.scan`: the pass returns
+`(carry, out)` and the call returns `(final carry, stacked outputs)`.
+The examples in this document use this form (A3).
+
+Open, from the discussion of 11 Dec:
+
+- Spelling: a flag, `scan(split_carry=True)`, or a second builtin, `scan2()`.
+- jax returns the final carry from the scan. This could also express
+  reductions:
+  - for: dace has a notion of state, so scans and reductions could share one
+    representation, an output that is never read is removed from the loop, and
+    fusing a scan with a reduction could be simple;
+  - against: to use associativity ("reduction trees") the reduction pattern
+    has to be recognized again, and a scan has a direction, which can only be
+    dropped by deducing associativity. This doesn't feel right.
+
+Sketches from the discussion:
 
 ```
 @scan_operator(axis=KDim, forward=True, init=(0.0, 0.0))
@@ -1771,7 +1831,7 @@ def _fall(state: tuple[float, float], q: float, sink: float, dt: float) -> tuple
     _, qn_above = state
     qn = (q + sink * qn_above) / (1.0 + sink)
     return (qn - q) / dt, qn
-    
+
 result, _ = _fall(...)
 ```
 
@@ -1791,40 +1851,74 @@ scan(split_carry=True)
 scan2()
 ```
 
-Conclusion: For the examples in the document we just go with something like `scan(..., split_carry=True)` with `split_carry` being `False` by default.
-
-The scan in jax returns the last carry as an output of scan. This could be used as a way to do reductions. In dace which has a notition of state this might actually be a simple and unified way to represent scans and reductions as it could notice the output is never read and remove it from the loop. Also fusion of a scan and a reduction could be "simple". On the other hand one would need to recognize a reduction pattern if one wants to make use of associativity for "reduction trees". A scan has a direction so one would need to deduce associativity again to be able to drop the direction, this doesn't feel right.
-
-
-#### What each variant needs
-
-F = frontend syntax, T = type system, L = lowering.
-
-| Option           | Needs                                                                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 tuple carry    | nothing (today).                                                                                                                                              |
-| 2 by type        | T: output type = the carry's `KView` slots; per-slot init form. L: carry-only slots stay in registers or k-caches, never materialized; output slots flushed.  |
-| 3 `(carry, out)` | F: pair return, a plain tuple. T: return type is the pair `(c, b)`; the call's type is `(c, stacked b)`. L: as Option 2.                                     |
-| 4 `project=`     | F: decorator keyword taking a slot-selection lambda. T: output type = the projected slots. L: as Option 2.                                                   |
-
-**Decision:** Let's take the jax scan. It is compatible and easy. Might add a little boilerplate (we should investigate this), but this could be solved when needed.
-
 ### Reductions
 
 #### `reduce` and `fold` (B1–B4)
 
-B1–B4 return one value per column and nothing per level. Two ways to write
+B1–B4 return one value per column and nothing per level. Three ways to write
 them:
 
 - `gtx.sum`, `gtx.max` over `K` for fixed-op reductions (B1): no scan.
-- `fold=True` on a scan body for the rest: B2 (argmin, the index in the
-  carry), B3 (first hit, the index is the result; `exit_condition` for early
-  exit), B4 (masked depth, a count in the carry). The carry is plain
-  (inclusive, init = identity) and its final value is returned K-less. This is
-  `functools.reduce`, or `jax.lax.scan` with the per-level output dropped. In
-  the Option 4 style it is a second builtin, `fold(pass, init=...)(x)`.
+- `reduce` with an associative `binop` over a field or a tuple of fields (see
+  "Frontend") for the rest. B2 (argmin) reduces the pair `(x, index(K))` and
+  keeps the pair with the smaller value:
 
-Open Questions:
+  ```python
+  def smaller(a: tuple[float, K], b: tuple[float, K]) -> tuple[float, K]:
+      return a if a[0] <= b[0] else b
+
+  best, k_best = reduce(smaller, (x, index(K)), range=(K, 0, nlev))
+  ```
+
+  B3 (first hit) reduces `(p, h)` and keeps the first pair whose `p` is set,
+  without the early exit; B4 (masked depth) is a sum of
+  `where(index(K) < depth, w, 0.0)`.
+- `fold=True` on a scan body, the earlier form, still shown in Option 1 of
+  "Accessing index inside the operator": B2 (argmin, the index in the carry), B3 (first hit, the
+  index is the result; `exit_condition` for early exit), B4 (masked depth, a
+  count in the carry). The carry is plain (inclusive, init = identity) and its
+  final value is returned K-less. This is `functools.reduce`, or
+  `jax.lax.scan` with the per-level output dropped. In the Option 4 style it
+  is a second builtin, `fold(pass, init=...)(x)`. It is not needed any more:
+  a reduction that is not associative is a `split_carry=True` scan whose final
+  carry is the result (see "Should we split out and carry?"). No such example
+  is confirmed yet.
+
+#### Frontend
+
+```python
+reduce(binop, field_or_tuple, range) -> FieldOf1DLess | NestedTuple[FieldOf1DLess]
+```
+
+- Vertical: always requires a range specification, otherwise we would need
+  forward domain propagation, and even then it is bad design to keep the range
+  undefined. The range is an argument, not a slice, in the form of the scan:
+  `range=(K, start, stop)`.
+- Local: the opposite. In the majority of cases you don't care, and the max
+  number of neighbors is a detail of a concrete mesh that the discretization
+  rarely cares about. A `range` feels strange there: we would skip
+  neighbors, and the length of the dimension is an implementation detail.
+
+#### Slicing fields in the DSL (insight)
+
+- most of the operators use only local data or a fixed set of neighbor data as input for every point in the output domain. In these cases, different input domains only affect the amount of computation to do, but they do not affect the actual computed values. For these operations, slicing fields in the DSL is basically a user-prescribed optimization, which is a responsibility of the DSL (via domain extent analysis).
+- there are operations where the extent of the input data is not fixed, but part of the specification of the operation. The main examples of these operations are the accumulation of values gathered by traversing a field domain in a certain way. In this case, the operation requires a domain because it is not fully defined without it, so these DSL definitions accept a domain. By allowing only domains in these DSL operations and not as a general slicing mechanism (which would also be an option for these operations), we discourage the user-prescribed optimization use case while we still allow domain-sensitive operations.
+
+#### GTIR
+
+Frontend and backend might look different. On GTIR it might be useful to be
+able to express how things are executed, e.g. a reduce combined with a map:
+
+```
+reduce(op, axis)(field1, field2) <-> reduce(op, axis)(as_fieldop(make_tuple(field1, field2)))
+```
+
+#### Open questions
+
+Do we need to discuss data dims?
+Open questions:
+- Do we need to be able to specify the range in the dimension we reduce over? If so we need to decide on a syntax? Slicing like in numpy or passing a range argument?
+- Reducing over everything would need forward domain analysis. In a first step we can just use explicit ranges. Let's look at what patterns we actually have.
 - What operations are allowed in the reduce?
   Associativity: There might be an example in icon4py which needs a non associative one
 - What axis can we reduce over. Should the range be included in the builtin? Otherwise we need slicing?
@@ -1832,33 +1926,6 @@ Open Questions:
   ~Proposal (Till): Design the gtir builtin with horizontal and vertical in mind~
   Reducing over multiple dimensions requires associativity. It doesn't make sense to have order in multiple dimensions.
 - Proposal: Let's discuss vertical, horizontal, local, figure out frontend and gtir, set a boundary in the implementation on what we want first. Start discussion on vertical dim.
-
-Thoughts:
-- For frontend and backend they might look different. On GTIR it might be useful
-  to be able to express how things are executed, e.g. a reduce with a map combined
-  reduce(op, axis)(field1, field2) <-> reduce(op, axis)(as_fieldop(make_tuple(field1, field2)))
-
-#### Notes from the discussion
-
-frontend
-```python
-reduce(binop, field_or_tuple, index_range) -> FieldOf1DLess | NestedTuple[FieldOf1DLess]
-```
-
-For local dims and index_range feels strange, because we would skip neighbors and also the length of the dimension is an implementation detail: the maximum number of neighbors.
-
-Vertical: always requires a range specification, otherwise we would need forward domain propagation and even then this is bad design to keep the range undefined. For local it is the opposite: In the majority of cases you don't care and the max number of neighbors is a detail of a concrete mesh that the discretization rarely cares about.
-
-Slicing fields in the DSL (insight):
-- most of the operators use only local data or a fixed set of neighbor data as input for every point in the output domain. In these cases, different input domains only affect the amount of computation to do, but they do not affect the actual computed values. For these operations, slicing fields in the DSL is basically a user-prescribed optimization, which is a responsibility of the DSL (via domain extent analysis).
-- there are operations where the extent of the input data is not fixed, but part of the specification of the operation. The main examples of these operations are the accumulation of values gathered by traversing a field domain in a certain way. In this case, the operation requires a domain because it is not fully defined without it, so these DSL definitions accept a domain. By allowing only domains in these DSL operations and not as a general slicing mechanism (which would also be an option for these operations), we discourage the user-prescribed optimization use case while we still allow domain-sensitive operations.
-
-
-
-Do we need to discuss data dims?
-Open questions:
-- Do we need to be able to specify the range in the dimension we reduce over? If so we need to decide on a syntax? Slicing like in numpy or passing a range argument?
-- Reducing over everything would need forward domain analysis. In a first step we can just use explicit ranges. Let's look at what patterns we actually have.
 
 **Decision:** We take the jax reduce. sum etc. we can decide based on the availability of generics. Reinvestigate neighbor sum, it should have the same syntax.
 
