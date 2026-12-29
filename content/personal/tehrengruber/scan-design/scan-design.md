@@ -31,7 +31,7 @@ status: draft
 | `@scan_operator` | stays next to `scan`, with `range=(dim, start, stop)` instead of `axis=` and compile-time bounds ([gt4py#3129][gt4py/scan/4]) |
 | Range | required, `range=(K, start, stop)`, half-open, integer scalar bounds that may be runtime values ([gt4py#3129][gt4py/scan/4]) |
 | Inclusive vs. exclusive | both stay for now; how a scan selects its variant is open |
-| Boundary conditions | by the init, preferred; this needs the exclusive scan, which is stil open |
+| Boundary conditions | by the init, preferred; this needs the exclusive scan, which is still open |
 | `end=` | proposed (A1.4), open: the value written on the last level of the range, the counterpart of the exclusive init; depends on the exclusive scan |
 | Index access | the `index` builtin; how integers and indices mix (range bounds, comparisons) is open |
 | Carry and output | jax style `(carry, out)`, opt-in with `split_carry=True`; open: what an exclusive init writes to `out` |
@@ -1077,7 +1077,7 @@ def running(out: KView[float], a: float, x: float):
 @field_operator
 def peak(a: IKField, x: IKField):
     out = scan(running, init=x[K(0)])(a, x)
-    return out, gtx.max(out, range=(K, 0, grid_info.nz))  # one pass if the toolchain fuses scan and reduction
+    return out, gtx.max(out, range=(K, x.domain[K].start, x.domain[K].stop))  # one pass if the toolchain fuses scan and reduction
 
 # with an if-condition on the index
 @scan_pass
