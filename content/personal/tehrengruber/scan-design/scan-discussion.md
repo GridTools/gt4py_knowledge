@@ -194,6 +194,14 @@ scan(_scan_pass, forward=True, axis=(KDim, (0, nlev)), init=(0.0, 0))(field_a, f
 Later we could allow nesting the scan pass inside a field operator as it is
 regular python.
 
+Remark (later): superseded by [gt4py#3129](https://github.com/GridTools/gt4py/pull/3129)
+(open). `@scan_operator` is not removed: it stays next to the `scan` builtin
+and takes `range=(dim, start, stop)` instead of `axis=`, with compile-time
+bounds; runtime bounds need the call-site `scan`. The range is spelled
+`range=(KDim, 0, nlev)`, half-open, not `axis=(KDim, (0, nlev))`. See "Names"
+and "Range of the scan" in
+[[personal/tehrengruber/scan-design/scan-design|scan design]].
+
 ---
 
 The reference example, `KView` in the carry:
@@ -308,3 +316,8 @@ def rec(x: Callable[int: value], y: Callable[int, value]):
   gallery scans have carry == out and only 3 (+1 fused) have carry-only state,
   so the always-pair default makes the common case return and drop a carry
   value at every scan.
+
+  Remark (later): the always-pair return is no longer the current decision.
+  The refinement of 11 Dec made it opt-in, `scan(..., split_carry=True)`; the
+  default keeps the single return (carry == out). See "Carry and output" in
+  [[personal/tehrengruber/scan-design/scan-design|scan design]].
