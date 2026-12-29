@@ -13,6 +13,7 @@ Thumbs.db
 *.swp
 *.swo
 *~
+.idea/
 
 # Python (prototypes vendored next to proposals are runnable)
 __pycache__/
